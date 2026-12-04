@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Embedded ML Lessons — Edge2XAI</title>
-<meta name="description" content="Embedded ML Lessons: short, practical lessons on running machine learning on microcontrollers, from real projects with measured numbers and honest failures.">
+<meta name="description" content="Embedded ML lessons from real projects: a series that follows one voice-command device from requirements to measurement, and standalone lessons on single topics. Each lesson states how every number was obtained.">
 <meta name="theme-color" content="#06152B">
 <meta name="color-scheme" content="light">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -20,15 +20,31 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Edge2XAI">
 <meta property="og:title" content="Embedded ML Lessons — Edge2XAI">
-<meta property="og:description" content="Short, practical lessons on running machine learning on microcontrollers, from real projects with measured numbers and honest failures.">
+<meta property="og:description" content="Embedded ML lessons from real projects: a series on one voice-command device, and standalone lessons on single topics. Every number says how it was obtained.">
 <meta property="og:url" content="https://edge2xai.com/lessons/index.html">
 <meta property="og:image" content="https://edge2xai.com/images/og-edge2xai.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Embedded ML Lessons — Edge2XAI">
-<meta name="twitter:description" content="Short, practical lessons on running machine learning on microcontrollers.">
+<meta name="twitter:description" content="Embedded ML lessons from real projects, with measured numbers and labs you can run.">
 <meta name="twitter:image" content="https://edge2xai.com/images/og-edge2xai.jpg">
+<style>
+  /* Two kinds of lesson, two visual treatments: a series is a sequence; a standalone lesson is a single read. */
+  .kind-series { border-left: 5px solid var(--copper, #b8641f); }
+  .kind-lesson { border-left: 5px solid var(--signal, #12909e); }
+  .kind-tag { display:inline-block; font-size:.78rem; font-weight:600; letter-spacing:.04em; text-transform:uppercase; padding:3px 9px; border-radius:999px; margin-bottom:10px; }
+  .kind-tag.series { background: var(--copper-tint, #f6e7da); color: var(--copper-strong, #8a4513); }
+  .kind-tag.lesson { background: var(--signal-tint, #dff1f3); color: var(--signal-strong, #0b5e68); }
+  .part-list { list-style:none; padding:0; margin:14px 0 0; }
+  .part-list li { display:grid; grid-template-columns: 52px 1fr auto; gap:12px; align-items:start; padding:12px 0; border-top:1px solid var(--line, #d9e0e7); }
+  .part-list .num { font-family:"IBM Plex Mono",Consolas,monospace; font-weight:600; color:var(--ink,#0d2238); }
+  .part-list .state { font-size:.82rem; font-weight:600; white-space:nowrap; padding:3px 9px; border-radius:999px; }
+  .state.ready { background:var(--signal-tint,#dff1f3); color:var(--signal-strong,#0b5e68); }
+  .state.soon { background:var(--surface-2,#eef2f6); color:var(--muted,#5a6b7c); }
+  .route-table td:first-child { font-weight:600; }
+  @media (max-width:640px) { .part-list li { grid-template-columns: 40px 1fr; } .part-list .state { grid-column: 2; justify-self:start; } }
+</style>
 <script>document.documentElement.classList.add('js')</script>
 </head>
 <body>
@@ -56,11 +72,11 @@
       <div class="lesson-copy">
         <p class="breadcrumb"><a href="../index.html">Home</a> / Embedded ML Lessons</p>
         <p class="eyebrow">Embedded ML Lessons</p>
-        <h1>Learn embedded machine learning <em>from real projects.</em></h1>
-        <p class="lead">Short lessons on running neural networks on microcontrollers: memory, numbers, CPU time, real-time limits and the debugging that connects them. Each lesson uses a real project, with measured numbers and the failures included.</p>
+        <h1>Embedded machine learning <em>from real projects.</em></h1>
+        <p class="lead">Lessons on running neural networks on microcontrollers: memory, numbers, CPU time and the debugging that connects them. Each one uses a working device, states how every number was obtained, and keeps the failures in.</p>
         <div class="lesson-actions">
-          <a class="btn btn-primary" href="weights-activations-memory.html">Start Lesson 1</a>
-          <a class="btn btn-ghost" href="#lessons">All lessons</a>
+          <a class="btn btn-primary" href="voice-control-series.html">Read the voice control series</a>
+          <a class="btn btn-ghost" href="#standalone">Standalone lessons</a>
         </div>
       </div>
       <div class="lesson-hero-visual">
@@ -71,36 +87,67 @@
 
   <article class="lesson-body" style="max-width:var(--content-max)">
 
-    <h2>Who this is for</h2>
-    <ul>
-      <li><strong>New engineers</strong> starting in embedded ML who want the reasons behind the terms, not only the tools.</li>
-      <li><strong>Embedded engineers</strong> who already ship firmware and are adding a model to a product.</li>
-      <li><strong>ML engineers</strong> who need to understand what the device does with their model.</li>
-    </ul>
-    <p>You do not need a machine learning background for the first lessons. Each one defines its terms and ends with a short knowledge check.</p>
+    <h2>How the lessons are organised</h2>
+    <p>There are two kinds of lesson here. They are written differently, and they are meant to be read differently.</p>
+    <div class="table-scroll">
+      <table class="route-table">
+        <tr><th></th><th>A series</th><th>A standalone lesson</th></tr>
+        <tr><td>What it is</td><td>Several lessons that follow one real device, from requirements to measurement</td><td>One topic, complete on its own</td></tr>
+        <tr><td>Read it</td><td>In order, or by the route that matches your question</td><td>Any time, in one sitting</td></tr>
+        <tr><td>What you get</td><td>Tools you can run on your own product, and labs that work on sample data</td><td>Worked numbers and a short knowledge check</td></tr>
+        <tr><td>Available now</td><td>Voice control on ESP32-S3: three parts so far</td><td>Weights, Activations and Memory</td></tr>
+      </table>
+    </div>
 
-    <h2 id="lessons">Lessons</h2>
+    <h2 id="series">The series</h2>
+    <div class="lesson-card kind-series" style="margin:18px 0 0;display:block">
+      <span class="kind-tag series">Series</span>
+      <h3 style="margin-top:0;font-size:1.45rem">Voice control on ESP32-S3: from requirements to measurement</h3>
+      <p>One voice-command device, followed through the decisions an embedded ML product needs before and after its model exists: what it must do, what the command budget allows, where its memory goes, and what it uses while it runs. Each part states how every number was obtained, and the memory and run-time parts come with a downloadable kit.</p>
+      <ul class="part-list">
+        <li><span class="num">1</span><span><a href="voice-control-01-requirements.html"><strong>Product requirements and the command budget</strong></a><br>What the product must do, and what one more command costs. Includes a calculator lab.</span><span class="state ready">Available</span></li>
+        <li><span class="num">7a</span><span><a href="voice-control-07a-static-memory.html"><strong>Memory inventory</strong></a><br>Every consumer of flash and RAM, the memory types a chip offers, and the questions that decide a budget. Includes the memory-analysis kit and a section on Arm-based hardware.</span><span class="state ready">Available</span></li>
+        <li><span class="num">7b</span><span><a href="voice-control-07b-dynamic-memory.html"><strong>Dynamic memory</strong></a><br>What the device uses while it runs: heap, stacks, and the worst moment. Includes a reader for serial captures and a lab on sample data.</span><span class="state ready">Available</span></li>
+        <li><span class="num">2–6</span><span>System architecture, hardware resources, design decisions, implementation and verification</span><span class="state soon">In preparation</span></li>
+        <li><span class="num">7c, 8</span><span>Timing and CPU, and open problems and limits</span><span class="state soon">In preparation</span></li>
+      </ul>
+      <p style="margin-top:14px"><a class="btn btn-primary" href="voice-control-series.html">Open the series</a> &nbsp; <a class="text-link" href="voice-control-series.html#start-here">Choose a route by your question</a></p>
+    </div>
+
+    <h2 id="standalone">Standalone lessons</h2>
     <div class="lesson-series-grid">
-      <a class="lesson-card" href="weights-activations-memory.html">
-        <p class="eyebrow">Lesson 1 · Memory and computation</p>
+      <a class="lesson-card kind-lesson" href="weights-activations-memory.html">
+        <span class="kind-tag lesson">Standalone lesson</span>
         <h2>Weights, Activations and Memory</h2>
         <p>Why a more precise number can cost an embedded processor time, not just memory. A voice-command model on an ESP32-S3, with the measurements and one failed experiment.</p>
         <p class="lesson-meta">About 15 minutes · No ML background needed</p>
       </a>
-      <a class="lesson-card" href="voice-control-series.html">
-        <p class="eyebrow">Series · Voice control on ESP32-S3</p>
-        <h2>From Requirements to Measurement</h2>
-        <p>How an embedded ML product is designed, budgeted and measured on a small microcontroller: requirements, the command budget, the memory inventory and the run-time numbers, with tools you can run on your own device.</p>
-        <p class="lesson-meta">Four lessons so far · Each with a lab that runs on sample data</p>
-      </a>
     </div>
 
-    <h2>More lessons in development</h2>
-    <p>The series will cover the path from a physical signal to a deployed model: audio features, quantization, calibration, runtime limits, real-time scheduling, and testing on the device. Topics and order may change as the lessons are written.</p>
+    <h2>Choose by your question</h2>
+    <div class="table-scroll">
+      <table class="route-table">
+        <tr><th>If you are asking…</th><th>Start with</th></tr>
+        <tr><td>What must my device do, and what does one more command cost?</td><td><a href="voice-control-01-requirements.html">Product requirements and the command budget</a></td></tr>
+        <tr><td>How much flash and RAM does my model and firmware need, and who uses it?</td><td><a href="voice-control-07a-static-memory.html">Memory inventory</a></td></tr>
+        <tr><td>How much memory does the device use while it runs, and how close does it get?</td><td><a href="voice-control-07b-dynamic-memory.html">Dynamic memory</a></td></tr>
+        <tr><td>Why does a more precise number make inference slower?</td><td><a href="weights-activations-memory.html">Weights, Activations and Memory</a></td></tr>
+        <tr><td>I want the tools, not the explanation</td><td><a href="../downloads/memory-inventory-kit.zip">Download the memory-analysis kit (zip)</a></td></tr>
+      </table>
+    </div>
+
+    <h2>What comes next</h2>
+    <p>The next parts of the series cover the system architecture, the design decisions, the implementation, and how the device is verified against a PC reference. Standalone lessons will follow the same standard: every number labelled, every lab runnable. Titles and order may still change as the parts are written.</p>
 
     <div class="lesson-next">
       <p>For the full method, see <a href="../guide.html">The Embedded Engineer's Guide to Edge AI</a>. For a guided path from reading to building, see <a href="../practice.html">Learning</a>.</p>
     </div>
+
+    <aside class="lesson-callout" aria-labelledby="ctaTitle" style="margin-top:48px;padding:22px 24px">
+      <h2 id="ctaTitle" style="margin-top:0;font-size:1.3rem">Building an embedded ML product?</h2>
+      <p>Edge2XAI works with engineering teams on the parts of an embedded ML product that are hard to get right: memory and resource budgets, model handoff, on-device measurement, and the training that goes with them. It also works with universities on reproducible labs.</p>
+      <p style="margin-bottom:0"><a class="btn btn-primary" href="../contact.html">Contact Edge2XAI</a> &nbsp; <a href="mailto:info@edge2xai.com" class="text-link">info@edge2xai.com</a></p>
+    </aside>
   </article>
 </main>
 
