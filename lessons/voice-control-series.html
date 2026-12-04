@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="description" content="A series on designing an embedded ML voice-control product on an ESP32-S3: the requirements, the architecture, the memory budget and the measurements, with tools you can run on your own device.">
+<meta name="theme-color" content="#06152B">
+<meta name="color-scheme" content="light">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Voice Control on ESP32-S3: The Series — Embedded ML Lessons — Edge2XAI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../css/site.css?v=36">
+<link rel="stylesheet" href="../css/lessons.css?v=1">
+</head>
+<body>
+<a class="skip-link" href="#main-content">Skip to main content</a>
+<header class="site">
+  <div class="wrap nav-row">
+    <a href="../index.html" class="wordmark brand-logo" aria-label="Edge2XAI home"><picture><source media="(max-width:520px)" srcset="../images/brand/neon/e2x-neon-header-symbol.png"><img class="brand-logo-img" src="../images/brand/neon/e2x-neon-header.png" alt="Edge2XAI" width="192" height="56"></picture></a>
+    <nav class="primary" id="primary-nav" aria-label="Primary navigation">
+      <a href="../books.html">Knowledge</a>
+      <a href="../practice.html">Learning</a>
+      <a href="index.html" aria-current="page">Lessons</a>
+      <a href="../edgeverse.html">EdgeVerse</a>
+      <a href="../advisory.html">Advisory</a>
+      <a href="../about.html">About</a>
+    </nav>
+    <a class="btn btn-primary" href="../contact.html">Connect</a>
+    <button class="nav-toggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="primary-nav"><span></span><span></span><span></span></button>
+  </div>
+</header>
+
+<main id="main-content">
+
+  <section class="lesson-hero">
+    <div class="wrap lesson-hero-grid" style="grid-template-columns:1fr">
+      <div class="lesson-copy">
+        <p class="breadcrumb"><a href="../index.html">Home</a> / <a href="index.html">Embedded ML Lessons</a> / Voice control series</p>
+        <p class="eyebrow">Series · Voice control on ESP32-S3</p>
+        <h1>From requirements <em>to measurement.</em></h1>
+        <p class="lead">How an embedded ML product is designed, budgeted and measured on a small microcontroller. The series follows one real voice-command device, from the question a product must answer to the numbers that show whether it does, and it gives you the tools to check those numbers on your own hardware.</p>
+        <p class="lesson-meta">Read in any order, or follow one of the three routes below · Every number is labelled as measured, calculated, scenario, proposed or not measured</p>
+      </div>
+    </div>
+  </section>
+
+  <article class="lesson-body">
+
+    <h2>Start here</h2>
+    <p>You are probably coming from one of three places. Embedded engineers who know RTOS work but not machine learning, ML engineers who know models but not microcontrollers, and architects who must decide a chip before the model exists. Each route below starts from the question you already ask.</p>
+
+    <div class="lesson-callout">
+      <p><strong>Choose your route.</strong></p>
+      <ul>
+        <li><strong>Architect, defining a product:</strong> <a href="voice-control-01-requirements.html">Requirements</a>, then <a href="voice-control-07a-static-memory.html">Memory inventory</a>, then <a href="voice-control-07b-dynamic-memory.html">Dynamic memory</a>. Finish with the Arm-based section at the end of the memory inventory.</li>
+        <li><strong>Firmware engineer new to ML:</strong> <a href="voice-control-07a-static-memory.html">Memory inventory</a>, then <a href="voice-control-07b-dynamic-memory.html">Dynamic memory</a>. These show where an ML pipeline takes memory inside an RTOS application.</li>
+        <li><strong>ML engineer new to microcontrollers:</strong> <a href="voice-control-01-requirements.html">Requirements</a> (the command budget), then <a href="voice-control-07a-static-memory.html">Memory inventory</a>, which explains the memory types and the consumers before any model is trained.</li>
+      </ul>
+    </div>
+
+    <h2>What makes this series different</h2>
+    <p>Most writing on embedded ML explains a technique. This series is built around a working device and the measurements it produced. Four things set it apart.</p>
+    <ul>
+      <li><strong>Every number says how it was obtained.</strong> Measured figures come from a board log or a build output. Calculated figures can be re-derived from the model or the source. Scenarios state their assumptions, and anything we could not measure says so.</li>
+      <li><strong>The method comes with tools.</strong> A memory-analysis kit reads your build and your model. A capture reader turns a serial log into the figures used in the lessons. The memory and dynamic-memory lessons end with labs that run on sample data, so you can check the reasoning before you own a board.</li>
+      <li><strong>Problems are shown, not smoothed over.</strong> A worst-case figure that rose inside one run, an unattributed block of memory, a number that disagreed with another: each is recorded, explained as far as the evidence allows, and left open where it is open.</li>
+      <li><strong>Corrections are stated.</strong> When a figure changes, the lesson says so, and the reason is recorded in the lesson's text.</li>
+    </ul>
+
+    <h2>The tools</h2>
+    <p>The memory-analysis kit is the first tool in the series. It is a zip file of tested Python scripts, standard library only, with a README that explains how to point them at your own product.</p>
+    <table class="table-scroll">
+      <tr><th>Tool</th><th>What it does</th><th>Needs</th><th>Used in</th></tr>
+      <tr><td><strong>Memory report</strong></td><td>Flash and static RAM by section, owners of code and data, and a check that the linked model matches the file you deployed</td><td>A finished PlatformIO build</td><td>Memory inventory</td></tr>
+      <tr><td><strong>Model analysis</strong></td><td>Architecture, parameters, multiply-accumulates, quantization and operator coverage of a <code>.tflite</code> file</td><td>Only the model file</td><td>Memory inventory, requirements</td></tr>
+      <tr><td><strong>Capture reader</strong></td><td>Lowest free memory, stack high-water marks, inference time and CPU share from a serial capture, and the start-up memory per step</td><td>A serial log from the KPI build</td><td>Dynamic memory</td></tr>
+      <tr><td><strong>Capture tool</strong></td><td>Saves the board's serial output to a file, with a fixed duration</td><td>A board and <code>pyserial</code></td><td>Dynamic memory</td></tr>
+    </table>
+    <p><a href="../downloads/memory-inventory-kit.zip" class="text-link"><strong>Download the kit (zip)</strong></a>. The sample captures in the kit come from the example device, so the labs can be run without the source repository. The source repository of the example device will be linked here when it is public.</p>
+
+    <h2>The lessons</h2>
+    <p>Each lesson answers one question an engineer asks when building an embedded ML product. Lessons are published as they are finished, and a lesson's status is stated on its own page.</p>
+    <table class="table-scroll">
+      <tr><th>Lesson</th><th>The question it answers</th><th>Status</th></tr>
+      <tr><td><a href="voice-control-01-requirements.html">1. Product requirements</a></td><td>What must the device do, and what does one more command cost?</td><td>Available</td></tr>
+      <tr><td>2. System architecture</td><td>How do the tasks, queues and buffers fit together, and who owns each one?</td><td>In preparation</td></tr>
+      <tr><td>3. Hardware resource model</td><td>Which memory and peripherals does the chip offer, and which does the product use?</td><td>Covered in part by <a href="voice-control-07a-static-memory.html">Memory inventory</a></td></tr>
+      <tr><td>4. Design decisions</td><td>Why this model, this cadence and this memory layout, and what were the alternatives?</td><td>In preparation</td></tr>
+      <tr><td>5. Implementation walkthrough</td><td>How does a sound become an event, one function at a time?</td><td>In preparation</td></tr>
+      <tr><td>6. Verification</td><td>How is the device checked against the PC, and what can each check not prove?</td><td>In preparation</td></tr>
+      <tr><td><a href="voice-control-07a-static-memory.html">7a. Memory inventory</a></td><td>What does the build reserve, who owns it, and what does an embedded ML product add to an RTOS application?</td><td>Available</td></tr>
+      <tr><td><a href="voice-control-07b-dynamic-memory.html">7b. Dynamic memory</a></td><td>What does the device use while it runs, and how close does it come to the limit?</td><td>Available</td></tr>
+      <tr><td>7c. Timing and CPU</td><td>How long does one inference take, and how much of the cadence does it use?</td><td>In preparation</td></tr>
+      <tr><td>8. Open problems and limits</td><td>What is not yet solved, and what would settle it?</td><td>In preparation</td></tr>
+      <tr><td><a href="voice-control-07a-static-memory.html#other-hardware">9. Other hardware</a></td><td>How does the same method apply to Arm-based parts with an NPU and external memory?</td><td>Included in memory inventory</td></tr>
+    </table>
+
+    <h2>Labels used in every lesson</h2>
+    <table class="table-scroll">
+      <tr><th>Label</th><th>Meaning</th></tr>
+      <tr><td><strong>Measured</strong></td><td>Read from a board log or a build output.</td></tr>
+      <tr><td><strong>Calculated</strong></td><td>Arithmetic from the model or the source. Anyone can re-derive it.</td></tr>
+      <tr><td><strong>Scenario</strong></td><td>A "what if", with its assumptions stated. Not a result.</td></tr>
+      <tr><td><strong>Proposed</strong></td><td>A requirement or budget that the product owner has not yet approved.</td></tr>
+      <tr><td><strong>Not measured</strong></td><td>Stated plainly, with the reason.</td></tr>
+    </table>
+
+    <h2>About the example device</h2>
+    <p>The example is a voice-command device on an ESP32-S3 microcontroller. It listens through a microphone and recognises a small set of spoken commands on a two-stage neural network. Nothing in the series depends on that choice. The method, the tools and the checks apply to any microcontroller that runs a model, and the Arm-based section at the end of the memory inventory compares the method with parts that have a neural accelerator.</p>
+
+    <div class="lesson-q">
+      <p><strong>Where a figure comes from.</strong> Each lesson names its build (product, KPI or test), and the capture or file it came from. If you run the labs and get different figures, the lesson's stated build is the one to compare against.</p>
+    </div>
+
+    <div class="lesson-next">
+      <h2>Keep going</h2>
+      <p>Start with the route that matches your question above. Questions or corrections are welcome through <a href="../contact.html">Connect</a>.</p>
+      <p><a href="index.html" class="text-link">&larr; All Embedded ML Lessons</a></p>
+    </div>
+
+    <aside class="lesson-callout" aria-labelledby="ctaTitle" style="margin-top:48px;padding:22px 24px">
+      <h2 id="ctaTitle" style="margin-top:0;font-size:1.3rem">Building an embedded ML product?</h2>
+      <p>Edge2XAI works with engineering teams on the parts of an embedded ML product that are hard to get right: memory and resource budgets, model handoff, on-device measurement, and the training that goes with them. It also works with universities on reproducible labs.</p>
+      <p>If you are defining a product, bring its constraints: the chip you are considering, the models, the latency and memory limits. We will tell you what we would measure first, and what would be a reasonable scope.</p>
+      <p style="margin-bottom:0"><a class="btn btn-primary" href="../contact.html">Contact Edge2XAI</a> &nbsp; <a href="mailto:info@edge2xai.com" class="text-link">info@edge2xai.com</a></p>
+    </aside>
+  </article>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="footer-grid">
+      <div>
+        <h2 class="footer-heading">Edge2XAI</h2>
+        <p>Embedded Systems and EdgeAI knowledge, learning, mentorship, academic engagement, and selective technical advisory.</p>
+      </div>
+      <div>
+        <h2 class="footer-heading">Knowledge</h2>
+        <ul>
+          <li><a href="../books.html#publications">Books &amp; Handbooks</a></li>
+          <li><a href="../books.html#audio-package">Packaged Learning</a></li>
+          <li><a href="../books.html#knowledge-base">Engineering Knowledge</a></li>
+          <li><a href="../books.html#guided-learning">Guided Learning</a></li>
+          <li><a href="../training.html">Mentorship</a></li>
+          <li><a href="index.html">Embedded ML Lessons</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2 class="footer-heading">Connect</h2>
+        <ul>
+          <li><a href="mailto:info@edge2xai.com">info@edge2xai.com</a></li>
+          <li><a href="https://www.linkedin.com/in/satheesh-g-40199719/" target="_blank" rel="noopener">LinkedIn</a></li>
+          <li><a href="https://github.com/Edge2XAI/Edge2XAI" target="_blank" rel="noopener">GitHub</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>&copy; 2026 Edge2XAI. All rights reserved.</span>
+      <span>Bridging Embedded Systems and Edge Intelligence</span>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

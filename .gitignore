@@ -2,3 +2,6 @@
 *_AUDIT.md
 GIT_READY_RELEASE_CHECKLIST.md
 *.zip
+
+# Kit download: the one zip allowed in the deploy.
+!downloads/memory-inventory-kit.zip

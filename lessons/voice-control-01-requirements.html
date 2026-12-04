@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="description" content="Lesson 1 of the voice-control series: how to set the requirements of an embedded ML product, and how to budget what one more command, or a wider model, will cost, with a calculator you can run.">
+<meta name="theme-color" content="#06152B">
+<meta name="color-scheme" content="light">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Product Requirements and the Command Budget — Voice Control Series — Edge2XAI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../css/site.css?v=36">
+<link rel="stylesheet" href="../css/lessons.css?v=1">
+</head>
+<body>
+<a class="skip-link" href="#main-content">Skip to main content</a>
+<header class="site">
+  <div class="wrap nav-row">
+    <a href="../index.html" class="wordmark brand-logo" aria-label="Edge2XAI home"><picture><source media="(max-width:520px)" srcset="../images/brand/neon/e2x-neon-header-symbol.png"><img class="brand-logo-img" src="../images/brand/neon/e2x-neon-header.png" alt="Edge2XAI" width="192" height="56"></picture></a>
+    <nav class="primary" id="primary-nav" aria-label="Primary navigation">
+      <a href="../books.html">Knowledge</a>
+      <a href="../practice.html">Learning</a>
+      <a href="index.html" aria-current="page">Lessons</a>
+      <a href="../edgeverse.html">EdgeVerse</a>
+      <a href="../advisory.html">Advisory</a>
+      <a href="../about.html">About</a>
+    </nav>
+    <a class="btn btn-primary" href="../contact.html">Connect</a>
+    <button class="nav-toggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="primary-nav"><span></span><span></span><span></span></button>
+  </div>
+</header>
+
+<main id="main-content">
+
+  <section class="lesson-hero">
+    <div class="wrap lesson-hero-grid" style="grid-template-columns:1fr">
+      <div class="lesson-copy">
+        <p class="breadcrumb"><a href="../index.html">Home</a> / <a href="index.html">Embedded ML Lessons</a> / <a href="voice-control-series.html">Voice control series</a> / Requirements and the command budget</p>
+        <p class="eyebrow">Voice control series · Lesson 1</p>
+        <h1>Product requirements <em>and the command budget.</em></h1>
+        <p class="lead">Every product team asks the same question sooner or later: can we add one more command? The honest answer depends on which count you mean, and on which budget gives way first. This lesson sets the requirements of a voice-command device, then works out what a new command, or a wider model, really costs.</p>
+        <p class="lesson-meta">About 30 minutes · No ML background needed · Requirements are proposed until the owner approves them · The lab runs on the calculator in the kit</p>
+      </div>
+    </div>
+  </section>
+
+  <article class="lesson-body">
+
+    <div class="lesson-callout">
+      <p><strong>What this article is.</strong> A guide meant to be used on your own product, not only read:</p>
+      <ul>
+        <li><strong>A method</strong> for setting requirements that an embedded ML product can be tested against, and for keeping the words &ldquo;command&rdquo;, &ldquo;class&rdquo; and &ldquo;event&rdquo; apart.</li>
+        <li><strong>A command-budget calculator</strong>, tested, that prices a new command, a new class count or a different model width before anyone trains anything.</li>
+        <li><strong>A lab</strong> that runs the calculator on the example device, and on your own numbers, so the same budget can be done for your product.</li>
+      </ul>
+      <p><a href="../downloads/memory-inventory-kit.zip" class="text-link"><strong>Download the kit (zip)</strong></a>, which contains the calculator, its tests and its sample output.</p>
+    </div>
+
+    <h2>The question that comes first</h2>
+    <p>A product manager asks whether the device can also understand &ldquo;set volume to half&rdquo;. An engineer says yes, it is only one more class. A model owner says it needs a few thousand new recordings and another round of tuning. Both are right, because they are answering different questions. The first is about a number on a slide. The second is about what the product will do when someone says the phrase in a kitchen.</p>
+    <p>A requirement is the place where those two questions meet. It must say what the product does, how it is measured, and at what value it passes. Without all three, the requirement cannot be tested, and an untestable requirement is a wish. The rest of this lesson turns the wishes of this device into something that can be checked, and then prices the next wish.</p>
+
+    <h2>Background: three counts that are not the same</h2>
+    <p>Ask a voice device how many commands it supports and you may get three different answers. Each one is correct for a different layer of the system, and mixing them up is the most common source of confusion in these discussions.</p>
+    <table class="table-scroll">
+      <tr><th>Layer</th><th>Count on this device</th><th>What it counts</th></tr>
+      <tr><td>Model classes</td><td>13</td><td>What the neural network outputs. It includes <code>silence</code> (no speech) and <code>unknown</code> (speech that is not a command), so the network has to say &ldquo;none of these&rdquo; as well.</td></tr>
+      <tr><td>Recognised intents</td><td>11</td><td>What the firmware can decide to act on: the eleven commands, with <code>silence</code> and <code>unknown</code> left out.</td></tr>
+      <tr><td>Events on the serial link</td><td>10</td><td>What the product receives. The spoken word &ldquo;halt&rdquo; is an alternate trigger for the <code>mute</code> event, so two intents produce one event.</td></tr>
+    </table>
+    <p>The product team writes requirements in events. The model team writes them in classes. The firmware team implements intents. When a requirement says &ldquo;ten commands&rdquo;, it has to say which of the three it means, or the budget cannot be checked.</p>
+
+    <h3>Requirements are tests, not intentions</h3>
+    <p>A useful requirement has four parts: what the product does, the value that passes, the measurement that produces the value, and the build the measurement came from. The last part is the one most often forgotten. A figure measured on a build that is not the shipping build is a figure about a different product.</p>
+    <p>Each requirement in this lesson is also labelled with its status. <strong>Measured</strong> means a board log or build output exists. <strong>Proposed</strong> means the value is a proposal, not yet approved. <strong>Not measured</strong> means no evidence exists, and the lesson says why.</p>
+
+    <h2>Design thinking: the order of the questions</h2>
+    <p>Experienced product engineers tend to ask the same questions in roughly the same order. Following that order keeps the budget honest, because each question depends on the answer before it.</p>
+
+    <h3>1. Fix the event list before the model</h3>
+    <p>The events are the product's vocabulary: the words the rest of the system reacts to. Write them down first, with a name and a meaning, and only then decide which spoken words produce each one. Changing the event list after the model is trained means retraining, so the cheapest time to change the list is before the first recording.</p>
+
+    <h3>2. Keep classes and events apart</h3>
+    <p>A class is what the network can tell apart. An event is what the product sees. The two are linked by a mapping, and the mapping can be many to one, as with &ldquo;halt&rdquo; and &ldquo;mute&rdquo;, or it can add classes that never become events at all, such as <code>silence</code>. Keep the mapping in one place, so that a class change and an event change are visible together.</p>
+
+    <h3>3. Make every requirement measurable</h3>
+    <p>&ldquo;Responds quickly&rdquo; cannot be tested. &ldquo;The median stage 1 inference takes less than 50 ms on the KPI build, measured over a 120-second run&rdquo; can be. When you cannot yet measure a requirement, write that down as the status. An unmeasured requirement is useful information. A requirement that is pretended to be measured is not.</p>
+
+    <h3>4. Start from the cadence, not from the model</h3>
+    <p>The device looks at the sound every 100 ms, and each look costs one inference. The inference must finish inside that window with room to spare, or the next look is late. So the time budget is set by the cadence, and the model must fit inside it. Choosing the model first and discovering the time budget later is the most common reason a product has to be redesigned.</p>
+
+    <h3>5. Price each change in the pool it uses</h3>
+    <p>A new command does not cost &ldquo;a little more&rdquo;. It costs in several different pools, and each pool has its own limit. The table below is the list to check for every change, and the next sections show the arithmetic for the first two rows.</p>
+    <table class="table-scroll">
+      <tr><th>Pool</th><th>What a new command adds</th><th>Who pays</th></tr>
+      <tr><td>Compute</td><td>A few hundred multiply-accumulates per inference. Almost nothing</td><td>Firmware, within the cadence</td></tr>
+      <tr><td>Flash</td><td>About 130 bytes of weights per class. Almost nothing</td><td>Firmware</td></tr>
+      <tr><td>Working memory</td><td>One more output value, and a per-class entry in the event logic</td><td>Firmware</td></tr>
+      <tr><td>Data</td><td>Recordings from several speakers and rooms. The largest cost by far</td><td>Model team</td></tr>
+      <tr><td>Tuning</td><td>Thresholds, votes and timing for the new class, and for its close neighbours</td><td>Model and product</td></tr>
+      <tr><td>Verification</td><td>An acceptance threshold and a replay set for the new class</td><td>Test team</td></tr>
+    </table>
+
+    <h3>6. Find the lever that moves everything</h3>
+    <p>Most changes move one pool. One change moves all of them at once: the width of the hidden layer, the middle layer of the network. Doubling it roughly doubles the compute, the weights and the working memory. Knowing which lever is which is the reason to budget before training.</p>
+
+    <h2>Worked example: the requirements of this device</h2>
+    <p>The table below is the requirement set for the example device. Values marked proposed are the team's proposal, not a product owner's decision. Every measured value names its source in the lessons that follow.</p>
+    <div class="table-scroll">
+    <table>
+      <tr><th>ID</th><th>Requirement</th><th>Proposed value</th><th>What the evidence shows</th><th>Status</th></tr>
+      <tr><td>R-1</td><td>Window cadence</td><td>100 ms</td><td>No window took 100 ms or more in four 120-second KPI captures</td><td>Measured; value proposed</td></tr>
+      <tr><td>R-2</td><td>Stage 1 inference time</td><td>Median under 50 ms; slowest window under 60 ms</td><td>Median 32.8 ms; slowest window 35.2 ms in the set-command capture</td><td>Measured; value proposed</td></tr>
+      <tr><td>R-3</td><td>Time from end of a word to the event</td><td>To be agreed</td><td>Not measured end to end</td><td>Not measured</td></tr>
+      <tr><td>R-4</td><td>False events in silence</td><td>To be agreed with the product owner</td><td>Two 120-second silence captures gave no intent events. An earlier 60-second quiet capture gave four</td><td>Measured in part; no threshold</td></tr>
+      <tr><td>R-5</td><td>Recall per command</td><td>To be agreed for each event</td><td>Offline, the deployed 8-bit model recalls &ldquo;volume up&rdquo; in about 70% of windows</td><td>Measured offline; not accepted</td></tr>
+      <tr><td>R-6</td><td>Flash use</td><td>Under 75% of the application partition</td><td>Firmware image 1,100,416 bytes, 52.5% of the partition</td><td>Measured; value proposed</td></tr>
+      <tr><td>R-7</td><td>Static RAM use</td><td>Under 70% of the RAM the owner names</td><td>93,052 bytes of static RAM, against the 327,680-byte figure the build tool uses</td><td>Measured; base to be agreed</td></tr>
+      <tr><td>R-8</td><td>Free internal memory at the worst moment</td><td>At least 100 KB free (proposed)</td><td>Lowest free internal memory about 207.5 KB in the KPI captures, with PSRAM at about 8.3 MB free</td><td>Measured; value proposed</td></tr>
+      <tr><td>R-9</td><td>Power</td><td>Not specified</td><td>Not measured</td><td>Not measured</td></tr>
+      <tr><td>R-10</td><td>Time from power-on to a passing self-test</td><td>Under 5 s (proposed)</td><td>1.24 s on the product image boot log, from power-on to the self-test line</td><td>Measured; value proposed</td></tr>
+      <tr><td>R-11</td><td>Device output matches the PC reference</td><td>Exact match for fixed test inputs</td><td>130 of 130 checks pass on the parity image. One live window differs, and its cause is open</td><td>Partly met</td></tr>
+    </table>
+    </div>
+
+    <div class="lesson-callout warn">
+      <strong>Why &ldquo;not measured&rdquo; belongs in the requirement table.</strong> R-3 and R-9 have no number yet, and the table says so. An honest gap is more useful to a product owner than an estimate dressed as a measurement. The next lesson on dynamic memory shows how the R-8 figure was taken, and why it is a lower bound.
+    </div>
+
+    <h2>The arithmetic of one more command</h2>
+    <p>The first stage of the model takes 1,950 input values (50 time frames of 39 features each), passes them through one hidden layer of 128 neurons, and produces one output per class. Counting the multiply-accumulate operations, which are the basic unit of compute here, gives:</p>
+    <pre><code class="lesson-flow">input (1,950) x hidden (128)  +  hidden (128) x classes (13)
+= 249,600 + 1,664
+= 251,264 multiply-accumulates per inference            calculated</code></pre>
+    <p>Adding one class adds one output neuron. That neuron connects to the 128 hidden values, so it adds 128 multiply-accumulates and 129 parameters (128 weights and one bias). Multiplied by the flash cost per parameter of the deployed model, that is about 132 bytes.</p>
+    <table class="table-scroll">
+      <tr><th>Classes</th><th>Multiply-accumulates</th><th>Added</th><th>Flash (approx.)</th><th>Latency (scenario)</th></tr>
+      <tr><td>13 (current)</td><td>251,264</td><td>0</td><td>257,296 B (measured)</td><td>32.8 ms (measured)</td></tr>
+      <tr><td>15</td><td>251,520</td><td>+256</td><td>257,560 B</td><td>32.8 ms</td></tr>
+      <tr><td>18</td><td>251,904</td><td>+640</td><td>257,956 B</td><td>32.9 ms</td></tr>
+      <tr><td>23</td><td>252,544</td><td>+1,280</td><td>258,616 B</td><td>33.0 ms</td></tr>
+      <tr><td>33</td><td>253,824</td><td>+2,560</td><td>259,936 B</td><td>33.1 ms</td></tr>
+    </table>
+    <p class="lesson-meta">The latency column scales the measured rate of this device linearly with multiply-accumulates. It is a scenario for planning, not a result.</p>
+
+    <div class="lesson-takeaway">
+      <strong>The conclusion that surprises most teams:</strong> twenty extra commands cost about one percent more compute. Their real cost is data, tuning and testing, which the arithmetic does not show.
+    </div>
+
+    <h2>The real limit: the hidden layer</h2>
+    <p>The number of classes barely moves the budget. The width of the hidden layer moves all of it. The table below keeps the thirteen classes and changes only the hidden width. The latency column is again a scenario, and the flash column is an approximation from the current model.</p>
+    <table class="table-scroll">
+      <tr><th>Hidden neurons</th><th>Multiply-accumulates</th><th>Parameters</th><th>Flash (approx.)</th><th>Latency (scenario)</th><th>Within 50 ms?</th></tr>
+      <tr><td>64</td><td>125,632</td><td>125,709</td><td>129 KB</td><td>16.4 ms</td><td>Yes</td></tr>
+      <tr><td>96</td><td>188,448</td><td>188,557</td><td>193 KB</td><td>24.6 ms</td><td>Yes</td></tr>
+      <tr><td><strong>128 (current)</strong></td><td><strong>251,264</strong></td><td><strong>251,405</strong></td><td><strong>257 KB</strong></td><td><strong>32.8 ms</strong></td><td><strong>Yes</strong></td></tr>
+      <tr><td>192</td><td>376,896</td><td>377,101</td><td>386 KB</td><td>49.2 ms</td><td>Yes, with almost no margin</td></tr>
+      <tr><td>256</td><td>502,528</td><td>502,797</td><td>515 KB</td><td>65.6 ms</td><td>No</td></tr>
+      <tr><td>512</td><td>1,005,056</td><td>1,005,581</td><td>1,029 KB</td><td>131.2 ms</td><td>No, and over the 100 ms window</td></tr>
+    </table>
+
+    <div class="lesson-callout">
+      <strong>What this means for planning.</strong> Under the proposed 50 ms budget, the hidden layer can reach about 195 neurons with no margin. The current 128 is the working limit. A wider model needs either a relaxed budget or a measurement on the board first. The scenario assumes time grows with multiply-accumulates. Real time also depends on the memory traffic of a bigger model, so the true latency of a wider model could be higher.
+    </div>
+
+    <details class="lesson-q">
+      <summary>Can I add fifty commands and see what happens?</summary>
+      <p>Compute will not stop you: fifty classes add about 6,400 multiply-accumulates, roughly 2.5% of the current inference. Data, per-class acceptance and tuning will stop you long before that. Plan the data first, and the compute will take care of itself.</p>
+    </details>
+
+    <details class="lesson-q">
+      <summary>Why not make the model bigger to be safe?</summary>
+      <p>Every added hidden neuron adds compute in proportion, and it adds flash and working memory too. At 256 neurons the scenario time passes 50 ms, and at 512 it passes the 100 ms window. On this hardware a bigger model is not a margin. It is a different product.</p>
+    </details>
+
+    <h2>What a new command really costs</h2>
+    <p>The arithmetic above is the cheap part. The expensive parts do not appear in any equation, and a budget that leaves them out will be wrong in the first sprint.</p>
+    <table class="table-scroll">
+      <tr><th>Cost</th><th>Why it matters</th><th>Grows with</th></tr>
+      <tr><td>Training recordings</td><td>Each command needs many recordings from several speakers and rooms. This is the largest cost, and it is not estimated here</td><td>Each command</td></tr>
+      <tr><td>Per-command acceptance</td><td>One class can lose a lot of accuracy when the model is converted to 8-bit numbers. The &ldquo;volume up&rdquo; case in this series is one example. Each command needs its own pass or fail threshold</td><td>Each command</td></tr>
+      <tr><td>Confusion between similar words</td><td>Pairs such as &ldquo;mute&rdquo; and &ldquo;unmute&rdquo; sound alike. Confusion grows faster than the number of commands</td><td>Pairs of similar words</td></tr>
+      <tr><td>Per-command decision settings</td><td>The event logic keeps a table entry for every class: how many votes are needed, how long a command is held, and how long it is suppressed afterwards. Today these are tuned by hand</td><td>Each command</td></tr>
+      <tr><td>A new group of similar commands</td><td>A family such as &ldquo;set A to D&rdquo; needs a second model and a second decision stage. That is a design change, not an extra class</td><td>Each family</td></tr>
+      <tr><td>Test and replay coverage</td><td>Each command needs clean recordings for the replay set and an acceptance test in the verification plan</td><td>Each command</td></tr>
+    </table>
+
+    <h2>A planning rule you can reuse</h2>
+    <p>Before any change is approved, answer these in order. Each answer is a line in the requirement table, so the change is either testable or explicitly not yet testable.</p>
+    <ol>
+      <li>Which event does the change add or alter, and what is its meaning?</li>
+      <li>Which classes does it need, and which existing classes are its close neighbours?</li>
+      <li>What is the new value for each row of the budget: compute, flash, working memory, data, tuning, verification?</li>
+      <li>Does the change move the hidden width, the cadence or the latency budget? If so, which requirement is now at risk?</li>
+      <li>What is the measurement that will pass or fail it, and on which build?</li>
+    </ol>
+
+    <h2>Lab: budget a change to this device</h2>
+    <p>The lab needs only the kit and Python 3. It runs the calculator on the example device, then on changes you choose, then on your own model.</p>
+
+    <h3>Part A: the reference budget (no board)</h3>
+    <ol>
+      <li>Unzip the kit and open a command window in its folder.</li>
+      <li>Run the calculator with its defaults:
+        <pre><code class="lesson-flow">python host\artifacts\command_budget.py</code></pre>
+      </li>
+      <li>Check the first table against the arithmetic above. For 13 classes the multiply-accumulates should be 251,264, and for 15 classes 251,520. The row for 15 classes should show +256.</li>
+      <li>Find the largest hidden width within 50 ms. It should be 195.</li>
+    </ol>
+
+    <h3>Part B: change one thing at a time</h3>
+    <ol>
+      <li>Price two new commands, with a tighter budget of 40 ms:
+        <pre><code class="lesson-flow">python host\artifacts\command_budget.py --classes-list 13,15 --hidden-list 128,256 --budget-ms 40</code></pre>
+      </li>
+      <li>Record the change in the requirement table: the new value of compute, flash and latency, and the status of each.</li>
+      <li>Change only the hidden width, and find which values fail the 40 ms budget. Write down the one requirement that moves.</li>
+    </ol>
+    <p class="lesson-meta">Change one input at a time. A combined change is a combined experiment, and its result cannot be assigned to either change.</p>
+
+    <h3>Part C: your own model (optional)</h3>
+    <ol>
+      <li>Set the calculator to your product's inputs, hidden width and class counts. For a model with a different architecture, use the analysis tool in the kit on your <code>.tflite</code> file instead:
+        <pre><code class="lesson-flow">python host\artifacts\command_budget.py --inputs YOUR_INPUTS --hidden YOUR_HIDDEN --classes-list YOUR_CLASSES</code></pre>
+      </li>
+      <li>Compare the multiply-accumulates with the analysis tool's report for the same file. For a two-layer model they should agree. If they do not, check the architecture before trusting either figure.</li>
+    </ol>
+
+    <h2>What this lesson does not answer</h2>
+    <ul>
+      <li><strong>Accuracy per command.</strong> The calculator prices a change. It does not say whether the new command will be recognised. That is the subject of the verification lesson.</li>
+      <li><strong>End-to-end latency.</strong> The latency column measures the model only. The time from the end of a word to the event is not measured (R-3).</li>
+      <li><strong>False events.</strong> How often the device reacts when no one speaks needs longer runs and a threshold that has not been agreed (R-4).</li>
+      <li><strong>Power.</strong> No measurement exists (R-9).</li>
+    </ul>
+
+    <h2>Summary</h2>
+    <table class="table-scroll">
+      <tr><th>Question</th><th>Answer for this device</th><th>Basis</th></tr>
+      <tr><td>How many commands does the product offer?</td><td>Ten events, from eleven intents, from thirteen model classes</td><td>Measured (from source)</td></tr>
+      <tr><td>What does one more class cost in compute?</td><td>128 multiply-accumulates, and about 132 bytes of flash</td><td>Calculated</td></tr>
+      <tr><td>What is the real limit?</td><td>The hidden width: about 195 neurons under the proposed 50 ms budget</td><td>Calculated, scenario</td></tr>
+      <tr><td>What is the largest cost of a new command?</td><td>Data, per-command acceptance and tuning</td><td>Stated, not measured</td></tr>
+      <tr><td>What is not yet known?</td><td>End-to-end latency, false events, power, accuracy of new commands</td><td>Not measured</td></tr>
+    </table>
+
+    <div class="lesson-takeaway">
+      <strong>The mental model:</strong> the budget for a new command is not the arithmetic. The arithmetic is the cheapest line. The budget is every pool the change touches, and the one requirement it puts at risk.
+    </div>
+
+    <div class="lesson-next">
+      <h2>Keep going</h2>
+      <p>Next: <a href="voice-control-07a-static-memory.html">the memory inventory</a>, which shows where the flash and the RAM of this device go, or <a href="voice-control-07b-dynamic-memory.html">dynamic memory</a>, which shows what the device uses while it runs. For the full sequence, see the <a href="voice-control-series.html">series page</a>. Questions or corrections are welcome through <a href="../contact.html">Connect</a>.</p>
+      <p><a href="index.html" class="text-link">&larr; All Embedded ML Lessons</a></p>
+    </div>
+
+    <aside class="lesson-callout" aria-labelledby="ctaTitle" style="margin-top:48px;padding:22px 24px">
+      <h2 id="ctaTitle" style="margin-top:0;font-size:1.3rem">Building an embedded ML product?</h2>
+      <p>Edge2XAI works with engineering teams on the parts of an embedded ML product that are hard to get right: memory and resource budgets, model handoff, on-device measurement, and the training that goes with them. It also works with universities on reproducible labs.</p>
+      <p>If you are defining a product, bring its constraints: the chip you are considering, the models, the latency and memory limits. We will tell you what we would measure first, and what would be a reasonable scope.</p>
+      <p style="margin-bottom:0"><a class="btn btn-primary" href="../contact.html">Contact Edge2XAI</a> &nbsp; <a href="mailto:info@edge2xai.com" class="text-link">info@edge2xai.com</a></p>
+    </aside>
+  </article>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="footer-grid">
+      <div>
+        <h2 class="footer-heading">Edge2XAI</h2>
+        <p>Embedded Systems and EdgeAI knowledge, learning, mentorship, academic engagement, and selective technical advisory.</p>
+      </div>
+      <div>
+        <h2 class="footer-heading">Knowledge</h2>
+        <ul>
+          <li><a href="../books.html#publications">Books &amp; Handbooks</a></li>
+          <li><a href="../books.html#audio-package">Packaged Learning</a></li>
+          <li><a href="../books.html#knowledge-base">Engineering Knowledge</a></li>
+          <li><a href="../books.html#guided-learning">Guided Learning</a></li>
+          <li><a href="../training.html">Mentorship</a></li>
+          <li><a href="index.html">Embedded ML Lessons</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2 class="footer-heading">Connect</h2>
+        <ul>
+          <li><a href="mailto:info@edge2xai.com">info@edge2xai.com</a></li>
+          <li><a href="https://www.linkedin.com/in/satheesh-g-40199719/" target="_blank" rel="noopener">LinkedIn</a></li>
+          <li><a href="https://github.com/Edge2XAI/Edge2XAI" target="_blank" rel="noopener">GitHub</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>&copy; 2026 Edge2XAI. All rights reserved.</span>
+      <span>Bridging Embedded Systems and Edge Intelligence</span>
+    </div>
+  </div>
+</footer>
+</body>
+</html>
