@@ -95,7 +95,7 @@
         <tr><td>What it is</td><td>Several lessons that follow one real device, from requirements to measurement</td><td>One topic, complete on its own</td></tr>
         <tr><td>Read it</td><td>In order, or by the route that matches your question</td><td>Any time, in one sitting</td></tr>
         <tr><td>What you get</td><td>Tools you can run on your own product, and labs that work on sample data</td><td>Worked numbers and a short knowledge check</td></tr>
-        <tr><td>Available now</td><td>Voice control on ESP32-S3: three parts so far</td><td>Weights, Activations and Memory</td></tr>
+        <tr><td>Available now</td><td>Voice control on ESP32-S3: five parts so far</td><td>Weights, Activations and Memory</td></tr>
       </table>
     </div>
 
@@ -107,10 +107,12 @@
       <ul class="part-list">
         <li><span class="num">1</span><span><a href="voice-control-01-requirements.html"><strong>Product requirements and the command budget</strong></a><br>What the product must do, and what one more command costs. Includes a calculator lab.</span><span class="state ready">Available</span></li>
         <li><span class="num">2</span><span><a href="voice-control-02-architecture.html"><strong>System architecture</strong></a><br>The tasks, queues and cores of the pipeline, and who owns each buffer. Includes a lab that reads the architecture back from a capture.</span><span class="state ready">Available</span></li>
-        <li><span class="num">3–6</span><span>Hardware resources, design decisions, implementation and verification</span><span class="state soon">In preparation</span></li>
-        <li><span class="num">7a</span><span><a href="voice-control-07a-static-memory.html"><strong>Memory inventory</strong></a><br>Every consumer of flash and RAM, the memory types a chip offers, and the questions that decide a budget. Includes the memory-analysis kit and a section on Arm-based hardware.</span><span class="state ready">Available</span></li>
-        <li><span class="num">7b</span><span><a href="voice-control-07b-dynamic-memory.html"><strong>Dynamic memory</strong></a><br>What the device uses while it runs: heap, stacks, and the worst moment. Includes a reader for serial captures and a lab on sample data.</span><span class="state ready">Available</span></li>
-        <li><span class="num">7c, 8</span><span>Timing and CPU, and open problems and limits</span><span class="state soon">In preparation</span></li>
+        <li><span class="num">3</span><span><a href="voice-control-03-memory-inventory.html"><strong>Memory inventory</strong></a><br>Every consumer of flash and RAM, the memory types a chip offers, and the questions that decide a budget. Includes the memory-analysis kit and a section on Arm-based hardware.</span><span class="state ready">Available</span></li>
+        <li><span class="num">4</span><span><a href="voice-control-04-dynamic-memory.html"><strong>Dynamic memory</strong></a><br>What the device uses while it runs: heap, stacks, and the worst moment. Includes a reader for serial captures and a lab on sample data.</span><span class="state ready">Available</span></li>
+        <li><span class="num">5</span><span><a href="voice-control-05-design-decisions.html"><strong>Design decisions</strong></a><br>Why the model is eight-bit, why there are two stages, and why the router waits for votes. Each decision with its alternatives, its evidence and its status.</span><span class="state ready">Available</span></li>
+        <li><span class="num">6–7</span><span><strong>Implementation walkthrough and verification</strong><br>How a sound becomes an event, one function at a time, and how the device is checked against the PC.</span><span class="state soon">In preparation</span></li>
+        <li><span class="num">8</span><span><strong>Timing and CPU</strong><br>How long one inference takes, and how much of the cadence it uses.</span><span class="state soon">In preparation</span></li>
+        <li><span class="num">9</span><span><strong>Open problems and limits</strong><br>What is not yet solved, and what would settle it.</span><span class="state soon">In preparation</span></li>
       </ul>
       <p style="margin-top:14px"><a class="btn btn-primary" href="voice-control-series.html">Open the series</a> &nbsp; <a class="text-link" href="voice-control-series.html#start-here">Choose a route by your question</a></p>
     </div>
@@ -130,8 +132,10 @@
       <table class="route-table">
         <tr><th>If you are asking…</th><th>Start with</th></tr>
         <tr><td>What must my device do, and what does one more command cost?</td><td><a href="voice-control-01-requirements.html">Product requirements and the command budget</a></td></tr>
-        <tr><td>How much flash and RAM does my model and firmware need, and who uses it?</td><td><a href="voice-control-07a-static-memory.html">Memory inventory</a></td></tr>
-        <tr><td>How much memory does the device use while it runs, and how close does it get?</td><td><a href="voice-control-07b-dynamic-memory.html">Dynamic memory</a></td></tr>
+        <tr><td>How does the pipeline split into tasks and queues, and who owns each buffer?</td><td><a href="voice-control-02-architecture.html">System architecture</a></td></tr>
+        <tr><td>How much flash and RAM does my model and firmware need, and who uses it?</td><td><a href="voice-control-03-memory-inventory.html">Memory inventory</a></td></tr>
+        <tr><td>How much memory does the device use while it runs, and how close does it get?</td><td><a href="voice-control-04-dynamic-memory.html">Dynamic memory</a></td></tr>
+        <tr><td>Why is the model eight-bit, why are there two stages, and why does the router wait for votes?</td><td><a href="voice-control-05-design-decisions.html">Design decisions</a></td></tr>
         <tr><td>Why does a more precise number make inference slower?</td><td><a href="weights-activations-memory.html">Weights, Activations and Memory</a></td></tr>
         <tr><td>I want the tools, not the explanation</td><td><a href="../downloads/memory-inventory-kit.zip">Download the memory-analysis kit (zip)</a></td></tr>
       </table>

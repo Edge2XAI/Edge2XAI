@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="description" content="Lesson 5 of the voice-control series: the design decisions behind an embedded ML voice device, each with its alternatives, its evidence, its status and the condition that would reopen it.">
+<meta name="theme-color" content="#06152B">
+<meta name="color-scheme" content="light">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Design Decisions: Why It Is Built This Way — Voice Control Series — Edge2XAI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../css/site.css?v=36">
+<link rel="stylesheet" href="../css/lessons.css?v=1">
+</head>
+<body>
+<a class="skip-link" href="#main-content">Skip to main content</a>
+<header class="site">
+  <div class="wrap nav-row">
+    <a href="../index.html" class="wordmark brand-logo" aria-label="Edge2XAI home"><picture><source media="(max-width:520px)" srcset="../images/brand/neon/e2x-neon-header-symbol.png"><img class="brand-logo-img" src="../images/brand/neon/e2x-neon-header.png" alt="Edge2XAI" width="192" height="56"></picture></a>
+    <nav class="primary" id="primary-nav" aria-label="Primary navigation">
+      <a href="../books.html">Knowledge</a>
+      <a href="../practice.html">Learning</a>
+      <a href="index.html" aria-current="page">Lessons</a>
+      <a href="../edgeverse.html">EdgeVerse</a>
+      <a href="../advisory.html">Advisory</a>
+      <a href="../about.html">About</a>
+    </nav>
+    <a class="btn btn-primary" href="../contact.html">Connect</a>
+    <button class="nav-toggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="primary-nav"><span></span><span></span><span></span></button>
+  </div>
+</header>
+
+<main id="main-content">
+
+  <section class="lesson-hero">
+    <div class="wrap lesson-hero-grid" style="grid-template-columns:1fr">
+      <div class="lesson-copy">
+        <p class="breadcrumb"><a href="../index.html">Home</a> / <a href="index.html">Embedded ML Lessons</a> / <a href="voice-control-series.html">Voice control series</a> / Design decisions</p>
+        <p class="eyebrow">Voice control series · Lesson 5</p>
+        <h1>Design decisions <em>why it is built this way.</em></h1>
+        <p class="lead">A design is a set of decisions you can defend. Most of them were taken for a reason, some of them are still open, and a few were taken before the evidence existed. This lesson writes the decisions of a voice device down the way an engineer should be able to read them: what was chosen, what it was chosen over, what supports it, and what would reopen it.</p>
+        <p class="lesson-meta">About 35 minutes · No ML background needed · Every decision carries its status: accepted, accepted with a limitation, or open</p>
+      </div>
+    </div>
+  </section>
+
+  <article class="lesson-body">
+
+    <div class="lesson-callout">
+      <p><strong>What this article is.</strong> A method and a register you can reuse on your own product, not only a list of what this device does:</p>
+      <ul>
+        <li><strong>A decision method</strong>: how to tell the decisions that are expensive to reverse from the ones that are cheap, and how to record each one with its alternatives and its evidence.</li>
+        <li><strong>A decision register</strong> for a working device, with the source or the log behind each entry, and the open ones stated as open.</li>
+        <li><strong>A lab</strong> that checks the register against the kit's tools and the sample captures, and a template for writing the first record for your own product.</li>
+      </ul>
+      <p><a href="../downloads/memory-inventory-kit.zip" class="text-link"><strong>Download the kit (zip)</strong></a>, which holds the sample captures and the tools the lab uses.</p>
+    </div>
+
+    <h2>The question that comes first</h2>
+    <p>A reviewer opens the design and asks: <em>why is the model only eight bits, why are there two models, why does the device wait for three votes before it reports a word?</em> If the answer is &ldquo;that is how it was built&rdquo;, the reviewer cannot tell whether the decision is sound or simply old. If the answer is &ldquo;we chose it over X, because of Y, and it would change if Z&rdquo;, the reviewer can check each part of it.</p>
+    <p>Writing decisions down is not paperwork. It is how a team keeps the reason behind a choice after the people who made it have moved on, and it is how it notices when a reason has stopped being true.</p>
+
+    <h2>Background: what a decision record contains</h2>
+    <p>Engineers use several formats for decision records. The one here has six fields, and each one answers a different question a reviewer will ask.</p>
+    <table class="table-scroll">
+      <tr><th>Field</th><th>The question it answers</th><th>What a weak entry looks like</th></tr>
+      <tr><td>Context</td><td>What problem forced a choice?</td><td>&ldquo;The model needed to be small.&rdquo;</td></tr>
+      <tr><td>Decision</td><td>What was chosen, stated precisely?</td><td>&ldquo;Use INT8.&rdquo;</td></tr>
+      <tr><td>Alternatives</td><td>What else was considered, and why was it rejected?</td><td>Missing, or &ldquo;other options were worse.&rdquo;</td></tr>
+      <tr><td>Evidence</td><td>What measurement, source or test supports it?</td><td>&ldquo;It works.&rdquo;</td></tr>
+      <tr><td>Consequences</td><td>What does the choice make easy, and what does it make hard?</td><td>Not written</td></tr>
+      <tr><td>Status and revisit trigger</td><td>Is it accepted, accepted with a limitation, or open? What number or event would reopen it?</td><td>Not written, so the decision can never be revisited</td></tr>
+    </table>
+
+    <h2>Design thinking: the order of the questions</h2>
+    <p>The method is short. Most of the work is in the first two steps, because they decide which decisions deserve a record at all.</p>
+
+    <h3>1. Separate one-way doors from two-way doors</h3>
+    <p>Some decisions are expensive to reverse: the chip, the number format of the model, the partition layout, the way the parts pass data to one another. Others can be changed in an afternoon: a threshold, a timeout, a queue depth. Spend most of the record-keeping on the one-way doors. A two-way door can be written as a single line.</p>
+
+    <h3>2. Ask what the alternative would have cost</h3>
+    <p>A decision is only a decision if something else was possible. For each one-way door, write down the realistic alternative and the number that would have decided between them. If you cannot name the alternative, you have not made a decision, you have accepted a default.</p>
+
+    <h3>3. Attach the evidence that was available at the time</h3>
+    <p>Record what you knew when you decided, and when you knew it. A decision taken before a measurement existed is not wrong because the measurement later disagrees, but the record must show that the measurement came later. This matters for the revisit step.</p>
+
+    <h3>4. State the status honestly</h3>
+    <p>Use three states only. <strong>Accepted</strong>: the evidence supports it and nothing has contradicted it. <strong>Accepted with a limitation</strong>: it is in use, and a known limit is documented. <strong>Open</strong>: it is in use, or pending, and the evidence has not yet settled it. A team that marks everything accepted has stopped looking.</p>
+
+    <h3>5. Name the trigger that would reopen it</h3>
+    <p>A decision needs a condition under which it is reconsidered: a number crossing a threshold, a new requirement, a new chip. Without a trigger, a decision only changes when someone is annoyed. With one, the team knows when to look.</p>
+
+    <h3>6. Keep decisions apart from implementation details</h3>
+    <p>&ldquo;Use a queue of depth four&rdquo; is a detail. &ldquo;Frames pass to the model without a shared buffer&rdquo; is a decision. Record the decisions, and let the implementation detail sit in the code, where it can change without a new record.</p>
+
+    <h2>Worked example: the decision register of this device</h2>
+    <p>The register below lists the decisions of the example device. Each one has a lesson or a section where it is developed. The status column is the one that matters most.</p>
+    <div class="table-scroll">
+    <table>
+      <tr><th>ID</th><th>Decision</th><th>Status</th><th>Section</th></tr>
+      <tr><td>D1</td><td>Decide every 100 ms, from a window of the last second of audio</td><td>Accepted</td><td>D1</td></tr>
+      <tr><td>D2</td><td>Two-stage model: stage 2 resolves the set family only after stage 1 predicts it</td><td>Accepted with a limitation</td><td>D2</td></tr>
+      <tr><td>D3</td><td>Eight-bit integer model, not the 16-bit activation variant</td><td>Accepted with a limitation</td><td>D3</td></tr>
+      <tr><td>D4</td><td>Intent router: three votes out of ten, a score threshold of 20 and a two-second cooldown</td><td>Accepted, tuned by hand, under review</td><td>D4</td></tr>
+      <tr><td>D5</td><td>Static tensor arena in internal memory, reserved at 32 KB for stage 1</td><td>Open (reserved size)</td><td>D5</td></tr>
+      <tr><td>D6</td><td>Capture on core 0 at the highest priority; features and inference on core 1</td><td>Accepted</td><td>D6</td></tr>
+      <tr><td>D7</td><td>Events leave on a serial link, not over a radio</td><td>Accepted for the PoC; open for a product</td><td>D7</td></tr>
+      <tr><td>D8</td><td>Microphone through a codec with fixed gain, not a raw digital microphone</td><td>Accepted</td><td>D8</td></tr>
+      <tr><td>D9</td><td>Device output must equal the PC reference exactly, with no tolerance</td><td>Accepted</td><td>D9</td></tr>
+      <tr><td>D10</td><td>Project code built at a size-and-debug optimisation level</td><td>Open (not measured against alternatives)</td><td>D10</td></tr>
+      <tr><td>D11</td><td>Test audio is kept out of the product build</td><td>Open (the intent is not yet implemented)</td><td>D11</td></tr>
+      <tr><td>D12</td><td>Model version of record</td><td>Open (not yet approved by the model owner)</td><td>D12</td></tr>
+    </table>
+    </div>
+
+    <h3>D1 · Decide every 100 ms, from a window of one second</h3>
+    <p><strong>Context.</strong> The microphone delivers a frame every 20 ms. A command is a word of a few hundred milliseconds, and the product needs a decision soon after it ends.</p>
+    <p><strong>Decision.</strong> The features task submits a window to inference every five frames, which is every 100 ms. Each window spans fifty frames, one second of audio, so each decision looks at the last second.</p>
+    <p><strong>Alternatives.</strong> A decision every frame, which would need five times the compute. A decision every 200 ms, which halves the load but adds a fifth of a second to every reaction. A longer window, which gives the model more context but makes every window more expensive to fill and to copy.</p>
+    <p><strong>Evidence.</strong> The median stage 1 inference takes 32.8 ms, about a third of the 100 ms cadence. No window in four 120-second captures reached 100 ms. The compute side of the alternatives is priced in lesson 1.</p>
+    <p><strong>Consequences.</strong> Reaction time is bounded below by the cadence. The model must finish within its share of the cadence, which is why the model width is a budget item.</p>
+    <p><strong>Status and trigger.</strong> Accepted. Reopen if the end-to-end reaction time requirement (R-3 in lesson 1) cannot be met, or if the inference time rises above about half the cadence.</p>
+
+    <h3>D2 · A two-stage model</h3>
+    <p><strong>Context.</strong> Four commands in the set family sound alike at their start. A single model with all thirteen classes confused them as a group, not one pair at a time. The source records a live failure in which one class won almost every attempt, whichever channel was spoken.</p>
+    <p><strong>Decision.</strong> Stage 1 recognises the whole set family as one class, <code>set_a</code>. Only when stage 1 predicts it does stage 2 run, and it decides which of the four channels was meant.</p>
+    <p><strong>Alternatives.</strong> One model with four separate set classes, which is the simplest design and is the one that failed live. Two independent models run on every window, which doubles the compute for every decision. A separate model per channel, which multiplies the flash cost.</p>
+    <p><strong>Evidence.</strong> The stage 2 model has 98.95% test accuracy in float on its own test split, and a small cost when it runs: about 8.6 ms per call in the KPI captures. The set-family commands are not part of the device-versus-PC replay check, so the split is verified only offline.</p>
+    <p><strong>Consequences.</strong> A set event depends on stage 1 predicting the family, so a miss in stage 1 is a miss for the whole family. Stage 2 runs only on those windows, so its cost is paid only then.</p>
+    <p><strong>Status.</strong> Accepted with a limitation. The set family is only partly validated on the device, and its end-to-end behaviour is not yet part of the acceptance set.</p>
+
+    <h3>D3 · An eight-bit integer model</h3>
+    <p><strong>Context.</strong> The microcontroller has a fast integer path for the model, and a 32-bit float path that is much slower. The team had to choose the number format of the model's values.</p>
+    <p><strong>Decision.</strong> Eight-bit integer weights and activations, with the input quantized from the float features before the model runs.</p>
+    <p><strong>Alternatives.</strong> A sixteen-bit activation variant, which keeps more precision inside the network. In an offline simulation it recalled the hardest command in 88.9% of windows, against 70.0% for the eight-bit model. It is 2,128 bytes larger, and it doubles the input buffer. The device build of that variant did not produce correct output for silence, so it is not deployed.</p>
+    <p><strong>Evidence.</strong> The eight-bit model matches its float version on the test split: 93.4% against 96.7% overall, with the loss concentrated in one class. The case behind that loss is written up separately.</p>
+    <p><strong>Consequences.</strong> The main loss is one class, and it is accepted for the proof of concept. The sixteen-bit variant is the obvious next step, but it needs its device output fixed first.</p>
+    <p><strong>Status.</strong> Accepted with a limitation. Reopen when the sixteen-bit variant produces correct device output, or when a product requirement sets a per-class recall that the eight-bit model cannot meet.</p>
+
+    <h3>D4 · The intent router votes before it reports</h3>
+    <p><strong>Context.</strong> A single decision can be wrong. A word that lasts longer than a window produces several decisions in a row, and some words are close to others.</p>
+    <p><strong>Decision.</strong> A command is reported only when it wins three of the last ten decisions, with a score of at least 20, and after it has been reported it is suppressed for two seconds. Silence is never reported.</p>
+    <p><strong>Alternatives.</strong> Report every decision, which is simple and produces repeats. Report the first decision above a threshold, which is fast and fragile. A longer vote, which is steadier and slower. Each choice moves reaction time against false events.</p>
+    <p><strong>Evidence.</strong> The defaults are in the source. The file also records changes made by hand: the vote count was lowered from six to three in July, and the timing for individual classes was retuned in August, with the reason for each change written next to it. The source calls these retunes live-verified against logged sessions.</p>
+    <p><strong>Consequences.</strong> Reaction time includes the vote. Every class carries its own timing, so a new class adds a row to each per-class table.</p>
+    <p><strong>Status.</strong> Accepted, tuned by hand, under review. Recognition in mixed sessions is not yet reliable: the known-issues list records a stop-or-halt success rate of about 55 to 80 percent in those sessions. The router's tuning has not been agreed against a product threshold.</p>
+
+    <h3>D5 · A static arena in internal memory, reserved at 32 KB</h3>
+    <p><strong>Context.</strong> The runtime needs a block of working memory for the model's intermediate values. The block can come from the heap, from external memory, or be fixed at build time.</p>
+    <p><strong>Decision.</strong> A fixed block in internal memory, sized in the build. Thirty-two kilobytes are reserved for stage 1 and eight for stage 2.</p>
+    <p><strong>Alternatives.</strong> An arena taken from the heap at start-up, which is flexible and can fragment. An arena in external memory, which frees internal memory but makes every access slower.</p>
+    <p><strong>Evidence.</strong> Internal placement is what the code does. The reserved size is larger than the measured use: stage 1 uses 3,904 bytes, so the reservation is about 8.4 times the use. Stage 2 uses about a third of its reservation, which is a smaller gap.</p>
+    <p><strong>Consequences.</strong> The fixed block is safe and predictable. It also spends internal memory that the stacks and queues could use.</p>
+    <p><strong>Status.</strong> Open. The reserved size has not been reduced to the measured use, because the margin for a larger model has not been decided. Lesson 3 shows what the reservation costs.</p>
+
+    <h3>D6 · Capture on one core, the model on the other</h3>
+    <p><strong>Context.</strong> The microphone must be read every 20 ms without a gap. The model takes tens of milliseconds at a time, and it must never delay the reading.</p>
+    <p><strong>Decision.</strong> The capture task runs on core 0 at the highest priority. The features and inference tasks run on core 1, with features above inference.</p>
+    <p><strong>Alternatives.</strong> Everything on one core with priorities. That works until the model takes longer than a frame, and then the reading is delayed. Capture and features on one core, inference on the other, which would leave the most time-critical work sharing a core with the heaviest.</p>
+    <p><strong>Evidence.</strong> In the KPI captures, the inference task uses about 20% of total capacity, the capture and features tasks each use about 1%, and core 0 is about half idle.</p>
+    <p><strong>Consequences.</strong> The two cores communicate only through queues, which keeps the boundary clear. The inference task must not block the features task, so the inference queue drops rather than waits.</p>
+    <p><strong>Status.</strong> Accepted. It is the structure the architecture lesson describes.</p>
+
+    <h3>D7 · Events on a serial link, not over a radio</h3>
+    <p><strong>Context.</strong> The product needs to receive events. A connected product would normally use a radio, but the proof of concept needs a reliable way to check the events on a bench.</p>
+    <p><strong>Decision.</strong> Events are written to a serial link at 115,200 baud. Bluetooth is disabled in the configuration. Wi-Fi is compiled in but not started by the application.</p>
+    <p><strong>Alternatives.</strong> A radio link, which needs a stack, memory, pairing, and a second set of tests. A wired interface with a richer protocol.</p>
+    <p><strong>Evidence.</strong> The serial output is what the capture tools read, and it is how every event in this series was recorded. The map shows that no Wi-Fi code is linked into the image.</p>
+    <p><strong>Consequences.</strong> The proof of concept is cheap to check. A product must replace the link with its own transport, and that cost has not been priced.</p>
+    <p><strong>Status.</strong> Accepted for the proof of concept. Open for a product.</p>
+
+    <h3>D8 · A codec with fixed gain</h3>
+    <p><strong>Context.</strong> Speech varies in loudness. Too little gain loses the quiet words, and too much clips the loud ones.</p>
+    <p><strong>Decision.</strong> The microphone goes through a codec with a fixed analogue gain of 30 dB and a digital gain of one.</p>
+    <p><strong>Alternatives.</strong> A raw digital microphone with its own conversion, which an earlier build path used. Automatic gain, which adapts to the room but adds a control loop that must be tested.</p>
+    <p><strong>Evidence.</strong> The build records an earlier setting of 37 dB that clipped loud and close speech, and the audit that found it.</p>
+    <p><strong>Consequences.</strong> The gain is a fixed property of the hardware path. A different room or speaker can need a different value, and the choice is not yet tested across rooms.</p>
+    <p><strong>Status.</strong> Accepted. Reopen if the false-event or missed-event tests in a real room show a gain problem.</p>
+
+    <h3>D9 · Exact match with the PC reference</h3>
+    <p><strong>Context.</strong> The device and the PC run the same model. A small difference in arithmetic can change a decision, and a tolerance hides the difference.</p>
+    <p><strong>Decision.</strong> The parity test requires the device's raw outputs to equal the PC's exactly, for fixed input vectors. Where two classes tie, the lower index wins on both sides.</p>
+    <p><strong>Alternatives.</strong> A tolerance on the outputs, which lets a real difference pass as noise. Comparing only the final decisions, which hides changes in the scores.</p>
+    <p><strong>Evidence.</strong> The parity image matches the reference on all seven vectors, with 130 of 130 checks passing.</p>
+    <p><strong>Consequences.</strong> The test is strict, and it tests the model only, not the pipeline. A difference that appears only in the live pipeline is not caught by it. The verification lesson shows how that gap is handled.</p>
+    <p><strong>Status.</strong> Accepted. The live-pipeline difference is open.</p>
+
+    <h3>D10 · The optimisation level of the project code</h3>
+    <p><strong>Context.</strong> The compiler can build for size, speed or debugging, and the choice changes both code size and time.</p>
+    <p><strong>Decision.</strong> The project code is built at a debugging-oriented optimisation level, set in the configuration.</p>
+    <p><strong>Alternatives.</strong> A speed-oriented level, which is usually faster and larger. A size-oriented level, which is smaller and can be slower.</p>
+    <p><strong>Evidence.</strong> None yet. The build uses that level, and the timing figures in this series come from it. The alternatives have not been measured on the same captures.</p>
+    <p><strong>Consequences.</strong> Every latency figure in the series describes this level. A product that changes the level must re-measure.</p>
+    <p><strong>Status.</strong> Open. Measure the alternatives before the product image is frozen.</p>
+
+    <h3>D11 · Test audio kept out of the product</h3>
+    <p><strong>Context.</strong> The device has test modes that replay speech clips. Those clips must not ship in the product.</p>
+    <p><strong>Decision.</strong> Test audio is compiled only into test builds.</p>
+    <p><strong>Alternatives.</strong> One build with the test audio present but unused. Keeping the clips in a separate test image entirely.</p>
+    <p><strong>Evidence.</strong> The intent is recorded, but the current build still compiles the clips into the product image. The map shows about 379 KB of them in the flash.</p>
+    <p><strong>Consequences.</strong> The product image is larger than it should be, and it carries audio that the licence review has not yet cleared.</p>
+    <p><strong>Status.</strong> Open. The decision is taken but not yet implemented.</p>
+
+    <h3>D12 · The model version of record</h3>
+    <p><strong>Context.</strong> More than one model version exists. The firmware embeds a version that the model owner has not yet approved.</p>
+    <p><strong>Decision.</strong> Not yet taken. The firmware currently embeds the unapproved version.</p>
+    <p><strong>Status.</strong> Open. It affects every accuracy figure in the series, and it must be settled before any of them are used as acceptance evidence.</p>
+
+    <h2>Where decisions go wrong</h2>
+    <p>Three patterns show up in device registers like this one, and they are worth checking for in your own.</p>
+    <ul>
+      <li><strong>A decision that was taken for a reason that has since changed.</strong> The register records a reason. If the reason is a measurement, the measurement must be re-checked when it changes.</li>
+      <li><strong>A tuned value without a record.</strong> The router's per-class timings were changed by hand. Each change has a comment, which is the minimum. Without it, the next person cannot tell a tuning from a bug.</li>
+      <li><strong>An open decision that is treated as closed.</strong> D11 is the clearest case. The intent is written, and the product still carries the clips. A register is only useful if its open entries are reviewed.</li>
+    </ul>
+
+    <h2>Lab: check the register, then write your own</h2>
+    <p>The lab has three parts. Part A needs only the kit. Part B needs the source repository, once it is public. Part C needs nothing but a text editor.</p>
+
+    <h3>Part A: check a decision against the numbers (no board)</h3>
+    <ol>
+      <li>Unzip the kit and open a command window in its folder.</li>
+      <li>Check D1 against a sample capture. Summarise the silence sample:
+        <pre><code class="lesson-flow">python host\kpi\runtime_kpi.py examples\kpi_silence_capture.txt --md out\d1_silence.md</code></pre>
+      </li>
+      <li>Find <code>ml.inference_ms.median</code> and <code>ml.over_100ms</code>. The median should be about a third of 100 ms, and the count over 100 ms should be zero. That supports D1 and the reaction-time limit it sets.</li>
+      <li>Check D5 against the same numbers. The arena figures in lesson 3 give the reservation and the measured use. Divide the reservation by the use. The result should be about 8, and it is the number that keeps D5 open.</li>
+      <li>Check D6 against the CPU shares in the same summary. The inference task should be the largest, and the capture and features tasks should be below 1% each.</li>
+    </ol>
+
+    <h3>Part B: find the decisions in the source (repository, when public)</h3>
+    <ol>
+      <li>Search for <code>INTENT_ROUTER_DEFAULT_CONFIG</code> in the intent component, and compare its values with D4.</li>
+      <li>Search for <code>FEATURE_INFER_STRIDE_FRAMES</code> and compare its value with D1.</li>
+      <li>Search the build configuration for the neural-network optimisation setting, and the project's optimisation level, and compare them with D10.</li>
+      <li>Read the comments beside the router's per-class timing arrays. Count the dated changes, and write down what each one was for.</li>
+    </ol>
+
+    <h3>Part C: write the first record for your product (no tools)</h3>
+    <p>Choose one one-way door in your own product: the chip, the number format, the partition layout, or how two tasks pass data. Write it in the six fields of the template below, and give it a status and a revisit trigger. If you cannot name the alternative, that is the finding.</p>
+    <pre><code class="lesson-flow">ID:           D-[number]
+Decision:     [what was chosen, stated precisely]
+Context:      [the problem that forced the choice]
+Alternatives: [each realistic alternative, and why it was rejected]
+Evidence:     [measurement, source or test, with its build and date]
+Consequences: [what the choice makes easy, and what it makes hard]
+Status:       accepted | accepted with a limitation | open
+Revisit when: [the number or event that would reopen it]</code></pre>
+
+    <h2>What this lesson does not answer</h2>
+    <ul>
+      <li><strong>Whether these decisions are right for another product.</strong> They are right for this device's requirements. A different requirement can justify a different choice.</li>
+      <li><strong>How accurate each command is.</strong> The verification lesson takes that up. This lesson records the choices behind the accuracy, not the accuracy itself.</li>
+      <li><strong>Which open decisions to close first.</strong> That is a product decision, and it depends on which requirements the product owner approves.</li>
+    </ul>
+
+    <h2>Summary</h2>
+    <table class="table-scroll">
+      <tr><th>Question</th><th>Answer for this device</th><th>Status</th></tr>
+      <tr><td>How often does the device decide?</td><td>Every 100 ms, from a one-second window</td><td>Accepted</td></tr>
+      <tr><td>Why two models?</td><td>The set family confused the single model as a group</td><td>Accepted with a limitation</td></tr>
+      <tr><td>Why eight-bit numbers?</td><td>The sixteen-bit variant is more accurate but not yet deployable</td><td>Accepted with a limitation</td></tr>
+      <tr><td>Why wait for three votes?</td><td>A single decision is not reliable enough to report</td><td>Accepted, under review</td></tr>
+      <tr><td>What is still open?</td><td>The arena size, the optimisation level, the test audio in the product image, and the model version of record</td><td>Open</td></tr>
+    </table>
+
+    <div class="lesson-takeaway">
+      <strong>The mental model:</strong> a decision is a claim with an alternative, a piece of evidence and a condition for changing it. A register without open entries is not finished. It is out of date.
+    </div>
+
+    <div class="lesson-next">
+      <h2>Keep going</h2>
+      <p>Back to the <a href="voice-control-02-architecture.html">system architecture</a>, which shows the structure these decisions produced, or on to the <a href="voice-control-03-memory-inventory.html">memory inventory</a>, which shows what D5 and D11 cost in memory. For the full sequence, see the <a href="voice-control-series.html">series page</a>. Questions or corrections are welcome through <a href="../contact.html">Connect</a>.</p>
+      <p><a href="index.html" class="text-link">&larr; All Embedded ML Lessons</a></p>
+    </div>
+
+    <aside class="lesson-callout" aria-labelledby="ctaTitle" style="margin-top:48px;padding:22px 24px">
+      <h2 id="ctaTitle" style="margin-top:0;font-size:1.3rem">Building an embedded ML product?</h2>
+      <p>Edge2XAI works with engineering teams on the parts of an embedded ML product that are hard to get right: memory and resource budgets, model handoff, on-device measurement, and the training that goes with them. It also works with universities on reproducible labs.</p>
+      <p>If you are defining a product, bring its constraints: the chip you are considering, the models, the latency and memory limits. We will tell you what we would measure first, and what would be a reasonable scope.</p>
+      <p style="margin-bottom:0"><a class="btn btn-primary" href="../contact.html">Contact Edge2XAI</a> &nbsp; <a href="mailto:info@edge2xai.com" class="text-link">info@edge2xai.com</a></p>
+    </aside>
+  </article>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="footer-grid">
+      <div>
+        <h2 class="footer-heading">Edge2XAI</h2>
+        <p>Embedded Systems and EdgeAI knowledge, learning, mentorship, academic engagement, and selective technical advisory.</p>
+      </div>
+      <div>
+        <h2 class="footer-heading">Knowledge</h2>
+        <ul>
+          <li><a href="../books.html#publications">Books &amp; Handbooks</a></li>
+          <li><a href="../books.html#audio-package">Packaged Learning</a></li>
+          <li><a href="../books.html#knowledge-base">Engineering Knowledge</a></li>
+          <li><a href="../books.html#guided-learning">Guided Learning</a></li>
+          <li><a href="../training.html">Mentorship</a></li>
+          <li><a href="index.html">Embedded ML Lessons</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2 class="footer-heading">Connect</h2>
+        <ul>
+          <li><a href="mailto:info@edge2xai.com">info@edge2xai.com</a></li>
+          <li><a href="https://www.linkedin.com/in/satheesh-g-40199719/" target="_blank" rel="noopener">LinkedIn</a></li>
+          <li><a href="https://github.com/Edge2XAI/Edge2XAI" target="_blank" rel="noopener">GitHub</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>&copy; 2026 Edge2XAI. All rights reserved.</span>
+      <span>Bridging Embedded Systems and Edge Intelligence</span>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

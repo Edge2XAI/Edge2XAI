@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://edge2xai.com/</loc></url>
+  <url><loc>https://edge2xai.com/validate.html</loc></url>
   <url><loc>https://edge2xai.com/books.html</loc></url>
   <url><loc>https://edge2xai.com/guide.html</loc></url>
   <url><loc>https://edge2xai.com/practice.html</loc></url>
@@ -13,6 +14,8 @@
   <url><loc>https://edge2xai.com/lessons/weights-activations-memory.html</loc></url>
   <url><loc>https://edge2xai.com/lessons/voice-control-series.html</loc></url>
   <url><loc>https://edge2xai.com/lessons/voice-control-01-requirements.html</loc></url>
-  <url><loc>https://edge2xai.com/lessons/voice-control-07a-static-memory.html</loc></url>
-  <url><loc>https://edge2xai.com/lessons/voice-control-07b-dynamic-memory.html</loc></url>
+  <url><loc>https://edge2xai.com/lessons/voice-control-02-architecture.html</loc></url>
+  <url><loc>https://edge2xai.com/lessons/voice-control-03-memory-inventory.html</loc></url>
+  <url><loc>https://edge2xai.com/lessons/voice-control-04-dynamic-memory.html</loc></url>
+  <url><loc>https://edge2xai.com/lessons/voice-control-05-design-decisions.html</loc></url>
 </urlset>

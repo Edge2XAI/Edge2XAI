@@ -1,0 +1,530 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="description" content="An architect's memory inventory for a product that runs an RTOS application and an embedded ML pipeline on one microcontroller: memory types, consumers including debug and test code, worst cases, scalability scenarios and modularity, shown on an ESP32-S3 voice-command device.">
+<meta name="theme-color" content="#06152B">
+<meta name="color-scheme" content="light">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Memory Inventory for an Embedded ML Product — Voice Control Series — Edge2XAI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../css/site.css?v=36">
+<link rel="stylesheet" href="../css/lessons.css?v=1">
+</head>
+<body>
+<a class="skip-link" href="#main-content">Skip to main content</a>
+<header class="site">
+  <div class="wrap nav-row">
+    <a href="../index.html" class="wordmark brand-logo" aria-label="Edge2XAI home"><picture><source media="(max-width:520px)" srcset="../images/brand/neon/e2x-neon-header-symbol.png"><img class="brand-logo-img" src="../images/brand/neon/e2x-neon-header.png" alt="Edge2XAI" width="192" height="56"></picture></a>
+    <nav class="primary" id="primary-nav" aria-label="Primary navigation">
+      <a href="../books.html">Knowledge</a>
+      <a href="../practice.html">Learning</a>
+      <a href="index.html" aria-current="page">Lessons</a>
+      <a href="../edgeverse.html">EdgeVerse</a>
+      <a href="../advisory.html">Advisory</a>
+      <a href="../about.html">About</a>
+    </nav>
+    <a class="btn btn-primary" href="../contact.html">Connect</a>
+    <button class="nav-toggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="primary-nav"><span></span><span></span><span></span></button>
+  </div>
+</header>
+
+<main id="main-content">
+
+  <section class="lesson-hero">
+    <div class="wrap lesson-hero-grid" style="grid-template-columns:1fr">
+      <div class="lesson-copy">
+        <p class="breadcrumb"><a href="../index.html">Home</a> / <a href="index.html">Embedded ML Lessons</a> / <a href="voice-control-series.html">Voice control series</a> / Memory inventory</p>
+        <p class="eyebrow">Voice control series · Lesson 3</p>
+        <h1>Memory inventory <em>for an embedded ML product.</em></h1>
+        <p class="lead">An architect of a product that runs both an RTOS application and an embedded ML pipeline wears two hats. This lesson takes the memory question from the first hat, on an ESP32-S3 voice-command device, and inventories every consumer before the hardware is fixed: including the code nobody ships, the worst cases, and what changes when the product changes.</p>
+        <p class="lesson-meta">About 35 minutes, longer if you run the kit · No ML background needed · Example numbers come from one build; scenario figures are calculated</p>
+      </div>
+    </div>
+  </section>
+
+  <article class="lesson-body">
+
+    <div class="lesson-callout">
+      <p><strong>What this article is.</strong> A guide meant to be used on your own product, not only read:</p>
+      <ul>
+        <li><strong>A detailed explanation</strong> of how an architect budgets memory for an RTOS application that also runs an ML pipeline.</li>
+        <li><strong>A tested memory-analysis kit</strong> that reads your build and your model, and reports what they reserve.</li>
+        <li><strong>A customization guide</strong> that lists every project-specific file and symbol, so you can point the kit at your product.</li>
+      </ul>
+      <p><a href="../downloads/memory-inventory-kit.zip" class="text-link"><strong>Download the kit (zip)</strong></a>. The worked example is a voice-command device on an ESP32-S3; the method is not tied to it.</p>
+    </div>
+
+    <h2>Two hats on one product</h2>
+    <p>A product that works under tight resources, whether limited CPU speed, limited memory, or both, puts one question at the top of the list: <em>how much memory is available on this hardware, and what kinds of memory does the system have?</em> Those kinds matter, because each one has a different size, speed and owner.</p>
+    <p>Most embedded products are RTOS applications. They have tasks, queues, drivers, a bootloader, configuration data and perhaps a network stack. The architect of such a product knows how to budget that. A newer kind of product adds a second layer: an inference pipeline that turns sensor data into decisions, running inside the same RTOS application. That layer brings its own memory needs, and they have a different character.</p>
+    <p>So the architect wears two hats at once. The first sees the RTOS application: its consumers, tasks and buffers. The second sees the ML pipeline: model weights, working memory, the input window, and compute cost. Both have to fit the same chip, and the chip is usually chosen before either is complete.</p>
+
+    <figure style="margin:28px 0">
+      <div class="table-scroll">
+<svg viewBox="0 0 1000 732" role="img" xmlns="http://www.w3.org/2000/svg" aria-labelledby="diagTitle diagDesc" style="width:100%;height:auto;min-width:880px;display:block;font-family:IBM Plex Sans,Segoe UI,Arial,sans-serif">
+<title id="diagTitle">One product, two pipelines: where the memory goes</title>
+<desc id="diagDesc">A grid. Columns are the stages from microphone to UART output. Rows are memory pools. Each box is a consumer, coloured blue for embedded-systems (RTOS) items, amber for items shared by both pipelines, teal for embedded ML items, and grey for test or boot-only items. Asterisks mark sizes calculated from source; other sizes are measured or configured.</desc>
+<defs><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs>
+<rect x="160" y="14" width="118" height="62" rx="8" fill="#1f3550"/>
+<text x="219.0" y="38" text-anchor="middle" font-size="13" font-weight="600" fill="#ffffff">Capture</text>
+<text x="219.0" y="58" text-anchor="middle" font-size="11" fill="#d6e4f2">I2S / DMA driver</text>
+<line x1="279" y1="45" x2="281" y2="45" stroke="#555" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="282" y="14" width="118" height="62" rx="8" fill="#1f3550"/>
+<text x="341.0" y="38" text-anchor="middle" font-size="13" font-weight="600" fill="#ffffff">Frame pool</text>
+<text x="341.0" y="58" text-anchor="middle" font-size="11" fill="#d6e4f2">shared buffers</text>
+<line x1="401" y1="45" x2="403" y2="45" stroke="#555" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="404" y="14" width="118" height="62" rx="8" fill="#1f3550"/>
+<text x="463.0" y="38" text-anchor="middle" font-size="13" font-weight="600" fill="#ffffff">Features</text>
+<text x="463.0" y="58" text-anchor="middle" font-size="11" fill="#d6e4f2">MFCC + deltas</text>
+<line x1="523" y1="45" x2="525" y2="45" stroke="#555" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="526" y="14" width="118" height="62" rx="8" fill="#1f3550"/>
+<text x="585.0" y="38" text-anchor="middle" font-size="13" font-weight="600" fill="#ffffff">Feature window</text>
+<text x="585.0" y="58" text-anchor="middle" font-size="11" fill="#d6e4f2">1,950 floats</text>
+<line x1="645" y1="45" x2="647" y2="45" stroke="#555" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="648" y="14" width="118" height="62" rx="8" fill="#1f3550"/>
+<text x="707.0" y="38" text-anchor="middle" font-size="13" font-weight="600" fill="#ffffff">Queue</text>
+<text x="707.0" y="58" text-anchor="middle" font-size="11" fill="#d6e4f2">depth 4</text>
+<line x1="767" y1="45" x2="769" y2="45" stroke="#555" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="770" y="14" width="118" height="62" rx="8" fill="#1f3550"/>
+<text x="829.0" y="38" text-anchor="middle" font-size="13" font-weight="600" fill="#ffffff">Inference</text>
+<text x="829.0" y="58" text-anchor="middle" font-size="11" fill="#d6e4f2">TFLM, stage 1 + 2</text>
+<line x1="889" y1="45" x2="891" y2="45" stroke="#555" stroke-width="2" marker-end="url(#arr)"/>
+<rect x="892" y="14" width="118" height="62" rx="8" fill="#1f3550"/>
+<text x="951.0" y="38" text-anchor="middle" font-size="13" font-weight="600" fill="#ffffff">Router + UART</text>
+<text x="951.0" y="58" text-anchor="middle" font-size="11" fill="#d6e4f2">events out</text>
+<rect x="8" y="110" width="134" height="150" rx="8" fill="#eef2f6" stroke="#c5d0dc"/>
+<text x="16" y="179.0" font-size="13" font-weight="600" fill="#1f3550">Static SRAM</text>
+<text x="16" y="195.0" font-size="13" font-weight="600" fill="#1f3550">(fixed at build)</text>
+<rect x="160" y="110" width="118" height="150" rx="6" fill="#fafbfc" stroke="#d5dde6"/>
+<rect x="164" y="114.0" width="110" height="138.0" rx="5" fill="#cfe3f7" stroke="#1d4f7c" stroke-width="0.8"/>
+<text x="219.0" y="173.5" text-anchor="middle" font-size="10.5" fill="#1d4f7c">I2S driver state</text>
+<text x="219.0" y="186.5" text-anchor="middle" font-size="10.5" fill="#1d4f7c">(size not</text>
+<text x="219.0" y="199.5" text-anchor="middle" font-size="10.5" fill="#1d4f7c">separated)</text>
+<rect x="282" y="110" width="118" height="150" rx="6" fill="#fafbfc" stroke="#d5dde6"/>
+<rect x="404" y="110" width="118" height="150" rx="6" fill="#fafbfc" stroke="#d5dde6"/>
+<rect x="408" y="114.0" width="110" height="138.0" rx="5" fill="#c4ebe7" stroke="#0b5e5b" stroke-width="0.8"/>
+<text x="463.0" y="173.5" text-anchor="middle" font-size="10.5" fill="#0b5e5b">rolling MFCC and</text>
+<text x="463.0" y="186.5" text-anchor="middle" font-size="10.5" fill="#0b5e5b">delta buffers</text>
+<text x="463.0" y="199.5" text-anchor="middle" font-size="10.5" fill="#0b5e5b">7,800 B *</text>
+<rect x="526" y="110" width="118" height="150" rx="6" fill="#fafbfc" stroke="#d5dde6"/>
+<rect x="648" y="110" width="118" height="150" rx="6" fill="#fafbfc" stroke="#d5dde6"/>
+<rect x="770" y="110" width="118" height="150" rx="6" fill="#fafbfc" stroke="#d5dde6"/>
+<rect x="774" y="114.0" width="110" height="43.3" rx="5" fill="#c4ebe7" stroke="#0b5e5b" stroke-width="0.8"/>
+<text x="829.0" y="132.7" text-anchor="middle" font-size="10.5" fill="#0b5e5b">arenas 40,960 B</text>
+<text x="829.0" y="145.7" text-anchor="middle" font-size="10.5" fill="#0b5e5b">reserved</text>
+<rect x="774" y="161.3" width="110" height="43.3" rx="5" fill="#c4ebe7" stroke="#0b5e5b" stroke-width="0.8"/>
+<text x="829.0" y="180.0" text-anchor="middle" font-size="10.5" fill="#0b5e5b">int8 inputs 3,900</text>
+<text x="829.0" y="193.0" text-anchor="middle" font-size="10.5" fill="#0b5e5b">B *</text>
+<rect x="774" y="208.7" width="110" height="43.3" rx="5" fill="#e6e6e6" stroke="#4a4a4a" stroke-width="0.8" stroke-dasharray="4 3"/>
+<text x="829.0" y="227.3" text-anchor="middle" font-size="10.5" fill="#4a4a4a">boot self-test</text>
+<text x="829.0" y="240.3" text-anchor="middle" font-size="10.5" fill="#4a4a4a">9,750 B *</text>
+<rect x="892" y="110" width="118" height="150" rx="6" fill="#fafbfc" stroke="#d5dde6"/>
+<rect x="896" y="114.0" width="110" height="138.0" rx="5" fill="#cfe3f7" stroke="#1d4f7c" stroke-width="0.8"/>
+<text x="951.0" y="180.0" text-anchor="middle" font-size="10.5" fill="#1d4f7c">intent tables per</text>
+<text x="951.0" y="193.0" text-anchor="middle" font-size="10.5" fill="#1d4f7c">class</text>
+<rect x="8" y="268" width="134" height="150" rx="8" fill="#eef2f6" stroke="#c5d0dc"/>
+<text x="16" y="337.0" font-size="13" font-weight="600" fill="#1f3550">Heap SRAM</text>
+<text x="16" y="353.0" font-size="13" font-weight="600" fill="#1f3550">(run time)</text>
+<rect x="160" y="268" width="118" height="150" rx="6" fill="#fafbfc" stroke="#d5dde6"/>
+<rect x="164" y="272.0" width="110" height="138.0" rx="5" fill="#cfe3f7" stroke="#1d4f7c" stroke-width="0.8"/>
+<text x="219.0" y="338.0" text-anchor="middle" font-size="10.5" fill="#1d4f7c">task stack 4,096</text>
+<text x="219.0" y="351.0" text-anchor="middle" font-size="10.5" fill="#1d4f7c">B</text>
+<rect x="282" y="268" width="118" height="150" rx="6" fill="#fafbfc" stroke="#d5dde6"/>
+<rect x="286" y="272.0" width="110" height="138.0" rx="5" fill="#fbe3b0" stroke="#7a4a00" stroke-width="0.8"/>
+<text x="341.0" y="338.0" text-anchor="middle" font-size="10.5" fill="#7a4a00">10 frames x 656 B</text>
+<text x="341.0" y="351.0" text-anchor="middle" font-size="10.5" fill="#7a4a00">= 6,560 B *</text>
+<rect x="404" y="268" width="118" height="150" rx="6" fill="#fafbfc" stroke="#d5dde6"/>
+<rect x="408" y="272.0" width="110" height="67.0" rx="5" fill="#cfe3f7" stroke="#1d4f7c" stroke-width="0.8"/>
+<text x="463.0" y="302.5" text-anchor="middle" font-size="10.5" fill="#1d4f7c">task stack 8,192</text>
+<text x="463.0" y="315.5" text-anchor="middle" font-size="10.5" fill="#1d4f7c">B</text>
+<rect x="408" y="343.0" width="110" height="67.0" rx="5" fill="#c4ebe7" stroke="#0b5e5b" stroke-width="0.8"/>
+<text x="463.0" y="373.5" text-anchor="middle" font-size="10.5" fill="#0b5e5b">window tensor</text>
+<text x="463.0" y="386.5" text-anchor="middle" font-size="10.5" fill="#0b5e5b">7,800 B *</text>
+<rect x="526" y="268" width="118" height="150" rx="6" fill="#fafbfc" stroke="#d5dde6"/>
+<rect x="648" y="268" width="118" height="150" rx="6" fill="#fafbfc" stroke="#d5dde6"/>
+<rect x="652" y="272.0" width="110" height="138.0" rx="5" fill="#c4ebe7" stroke="#0b5e5b" stroke-width="0.8"/>
+<text x="707.0" y="338.0" text-anchor="middle" font-size="10.5" fill="#0b5e5b">4 items x 7,832 B</text>
+<text x="707.0" y="351.0" text-anchor="middle" font-size="10.5" fill="#0b5e5b">= 31,328 B *</text>
+<rect x="770" y="268" width="118" height="150" rx="6" fill="#fafbfc" stroke="#d5dde6"/>
+<rect x="774" y="272.0" width="110" height="138.0" rx="5" fill="#cfe3f7" stroke="#1d4f7c" stroke-width="0.8"/>
+<text x="829.0" y="338.0" text-anchor="middle" font-size="10.5" fill="#1d4f7c">task stack 8,192</text>
+<text x="829.0" y="351.0" text-anchor="middle" font-size="10.5" fill="#1d4f7c">B</text>
+<rect x="892" y="268" width="118" height="150" rx="6" fill="#fafbfc" stroke="#d5dde6"/>
+<rect x="896" y="272.0" width="110" height="138.0" rx="5" fill="#cfe3f7" stroke="#1d4f7c" stroke-width="0.8"/>
+<text x="951.0" y="338.0" text-anchor="middle" font-size="10.5" fill="#1d4f7c">event buffers</text>
+<text x="951.0" y="351.0" text-anchor="middle" font-size="10.5" fill="#1d4f7c">(not separated)</text>
+<rect x="8" y="426" width="134" height="100" rx="8" fill="#eef2f6" stroke="#c5d0dc"/>
+<text x="16" y="470.0" font-size="13" font-weight="600" fill="#1f3550">Flash</text>
+<text x="16" y="486.0" font-size="13" font-weight="600" fill="#1f3550">(model and code)</text>
+<rect x="160" y="426" width="118" height="100" rx="6" fill="#fafbfc" stroke="#d5dde6"/>
+<rect x="282" y="426" width="118" height="100" rx="6" fill="#fafbfc" stroke="#d5dde6"/>
+<rect x="404" y="426" width="118" height="100" rx="6" fill="#fafbfc" stroke="#d5dde6"/>
+<rect x="526" y="426" width="118" height="100" rx="6" fill="#fafbfc" stroke="#d5dde6"/>
+<rect x="648" y="426" width="118" height="100" rx="6" fill="#fafbfc" stroke="#d5dde6"/>
+<rect x="770" y="426" width="118" height="100" rx="6" fill="#fafbfc" stroke="#d5dde6"/>
+<rect x="774" y="430.0" width="110" height="42.0" rx="5" fill="#c4ebe7" stroke="#0b5e5b" stroke-width="0.8"/>
+<text x="829.0" y="448.0" text-anchor="middle" font-size="10.5" fill="#0b5e5b">stage 1 weights</text>
+<text x="829.0" y="461.0" text-anchor="middle" font-size="10.5" fill="#0b5e5b">257,296 B</text>
+<rect x="774" y="476.0" width="110" height="42.0" rx="5" fill="#c4ebe7" stroke="#0b5e5b" stroke-width="0.8"/>
+<text x="829.0" y="494.0" text-anchor="middle" font-size="10.5" fill="#0b5e5b">stage 2 weights</text>
+<text x="829.0" y="507.0" text-anchor="middle" font-size="10.5" fill="#0b5e5b">65,632 B</text>
+<rect x="892" y="426" width="118" height="100" rx="6" fill="#fafbfc" stroke="#d5dde6"/>
+<rect x="896" y="430.0" width="110" height="88.0" rx="5" fill="#cfe3f7" stroke="#1d4f7c" stroke-width="0.8"/>
+<text x="951.0" y="464.5" text-anchor="middle" font-size="10.5" fill="#1d4f7c">application code</text>
+<text x="951.0" y="477.5" text-anchor="middle" font-size="10.5" fill="#1d4f7c">(see whole</text>
+<text x="951.0" y="490.5" text-anchor="middle" font-size="10.5" fill="#1d4f7c">product)</text>
+<rect x="8" y="540" width="984" height="130" rx="10" fill="none" stroke="#1f3550" stroke-width="1.2" stroke-dasharray="6 4"/>
+<text x="18" y="562" font-size="13" font-weight="600" fill="#1f3550">Whole product (not per stage)</text>
+<rect x="18.0" y="574" width="232.0" height="84" rx="8" fill="#cfe3f7" stroke="#1d4f7c" stroke-width="0.8"/>
+<text x="28.0" y="596" font-size="11" fill="#1d4f7c">Bootloader 21,088 B; partition</text>
+<text x="28.0" y="611" font-size="11" fill="#1d4f7c">table 3,072 B; NVS 24 KB and</text>
+<text x="28.0" y="626" font-size="11" fill="#1d4f7c">radio PHY 4 KB reserved, not</text>
+<text x="28.0" y="641" font-size="11" fill="#1d4f7c">used</text>
+<rect x="262.0" y="574" width="232.0" height="84" rx="8" fill="#cfe3f7" stroke="#1d4f7c" stroke-width="0.8"/>
+<text x="272.0" y="596" font-size="11" fill="#1d4f7c">Application code and constants</text>
+<text x="272.0" y="611" font-size="11" fill="#1d4f7c">about 0.4 MB (linker map)</text>
+<rect x="506.0" y="574" width="232.0" height="84" rx="8" fill="#e6e6e6" stroke="#4a4a4a" stroke-width="0.8" stroke-dasharray="4 3"/>
+<text x="516.0" y="596" font-size="11" fill="#4a4a4a">Test audio 378,880 B: compiled</text>
+<text x="516.0" y="611" font-size="11" fill="#4a4a4a">into every build today (test</text>
+<text x="516.0" y="626" font-size="11" fill="#4a4a4a">only)</text>
+<rect x="750.0" y="574" width="232.0" height="84" rx="8" fill="#fbe3b0" stroke="#7a4a00" stroke-width="0.8"/>
+<text x="760.0" y="596" font-size="11" fill="#7a4a00">PSRAM 8 MB present; static use</text>
+<text x="760.0" y="611" font-size="11" fill="#7a4a00">0 B; run-time use not</text>
+<text x="760.0" y="626" font-size="11" fill="#7a4a00">separated (see lesson 4)</text>
+<rect x="18" y="681" width="16" height="12" rx="3" fill="#cfe3f7" stroke="#1d4f7c"/>
+<text x="40" y="692" font-size="11.5" fill="#1f3550">Embedded systems (RTOS app)</text>
+<rect x="238.8" y="681" width="16" height="12" rx="3" fill="#fbe3b0" stroke="#7a4a00"/>
+<text x="260.8" y="692" font-size="11.5" fill="#1f3550">Shared by both pipelines</text>
+<rect x="440.40000000000003" y="681" width="16" height="12" rx="3" fill="#c4ebe7" stroke="#0b5e5b"/>
+<text x="462.40000000000003" y="692" font-size="11.5" fill="#1f3550">Embedded ML pipeline</text>
+<rect x="616.4000000000001" y="681" width="16" height="12" rx="3" fill="#e6e6e6" stroke="#4a4a4a" stroke-dasharray="4 3"/>
+<text x="638.4000000000001" y="692" font-size="11.5" fill="#1f3550">Test or boot only</text>
+<text x="18" y="714" font-size="11" fill="#444">* calculated from source (struct and array sizes); other sizes are measured in the build or configured in source</text>
+</svg>
+      </div>
+      <figcaption style="font-size:.9rem;color:var(--ink-soft,#4a5a6a);margin-top:8px">Figure 1. One product, two pipelines. Each box is a consumer of memory; the colour shows who owns it, and the row shows the pool it uses. Read it left to right for the data path, and top to bottom for the memory pools.</figcaption>
+    </figure>
+
+    <div class="lesson-callout">
+      <strong>Why this matters at product definition, not later.</strong> The chip is usually chosen before the ML team has a trained model. If the memory inventory is done only after the model exists, the first answer is often that the chip is too small, and by then the schedule is fixed. Doing the inventory early turns that surprise into a line in a spreadsheet.
+    </div>
+
+    <h2>Step 1: know what kinds of memory the system has</h2>
+    <p>Before counting bytes, list the memory types the chip offers and what each is good for. Vendors use different names, so the questions matter more than the labels.</p>
+    <table class="table-scroll">
+      <tr><th>Memory type</th><th>Typical role</th><th>Who decides its contents</th><th>What to ask about it</th></tr>
+      <tr><td>On-chip ROM</td><td>Boot code and fixed library routines</td><td>The vendor</td><td>What the vendor already uses, so you do not count it</td></tr>
+      <tr><td>On-chip SRAM (internal RAM)</td><td>Variables, stacks, buffers, fast working memory</td><td>The build (static) and the run (heap, stacks)</td><td>How much is usable after caches and the vendor's own use</td></tr>
+      <tr><td>Cache</td><td>Speeds up reads from slower memory</td><td>Hardware, with software settings</td><td>Whether it is shared with your data, and how big it is</td></tr>
+      <tr><td>Tightly coupled memory (TCM)</td><td>Fixed-latency memory next to the core, on some architectures</td><td>The build</td><td>Whether the chip has any, and what the hot code needs</td></tr>
+      <tr><td>Flash (embedded or external NOR)</td><td>Program code, constants, models, stored settings</td><td>The build, updated by the bootloader</td><td>Partition layout, update method, size of each partition</td></tr>
+      <tr><td>External RAM (PSRAM, SDRAM, DDR)</td><td>Large buffers that tolerate slower access</td><td>Mostly the run</td><td>Access speed, bus width, and whether the cost is per access or per burst</td></tr>
+    </table>
+    <p>On the ESP32-S3 used in this example, the relevant pools are internal SRAM, a flash chip read through the instruction cache, and an external 8 MB PSRAM. The chip has no TCM in the Cortex-M sense, and the device has no DDR. The exact split of internal SRAM between caches and the CPU is in the chip's technical reference manual, so check it before trusting any total. This lesson uses the amounts the build reports, not the chip's nominal total.</p>
+
+    <h2>Step 2: list every consumer, including the ones nobody ships</h2>
+    <p>The inventory is a list of who needs memory, in which pool, and how much. For a product with both hats, the list has two halves. The RTOS half is familiar. The ML half is where most surprises hide. A third group is easy to forget: <strong>debug, test and tooling code</strong>, which often ends up in the image by accident.</p>
+    <table class="table-scroll">
+      <tr><th>Consumer</th><th>Hat</th><th>Pool</th><th>Size in this build</th><th>Basis</th></tr>
+      <tr><td>Bootloader</td><td>RTOS</td><td>Flash, outside the application</td><td>21,088 B</td><td>Measured (build output)</td></tr>
+      <tr><td>Partition table</td><td>RTOS</td><td>Flash</td><td>3,072 B</td><td>Measured (build output)</td></tr>
+      <tr><td>Settings storage (NVS)</td><td>RTOS</td><td>Flash</td><td>24 KB reserved; no application code opens it</td><td>Measured (partition table)</td></tr>
+      <tr><td>Radio PHY data</td><td>RTOS</td><td>Flash</td><td>4 KB reserved; the radio is not started</td><td>Measured (partition table)</td></tr>
+      <tr><td>Wi-Fi library</td><td>RTOS</td><td>Flash</td><td>Compiled in; 0 B linked into the image</td><td>Measured (linker map)</td></tr>
+      <tr><td>Bluetooth</td><td>RTOS</td><td>Flash and RAM</td><td>Disabled in configuration</td><td>Measured (configuration)</td></tr>
+      <tr><td>Application code and constants</td><td>RTOS</td><td>Flash</td><td>About 0.4 MB, excluding models and test audio</td><td>Measured (linker map)</td></tr>
+      <tr><td>Task stacks</td><td>RTOS</td><td>Internal RAM, from the heap</td><td>20,480 B reserved for three tasks</td><td>Measured (source configuration)</td></tr>
+      <tr><td>Queues and frame buffers</td><td>RTOS</td><td>Internal RAM</td><td>Part of the heap, not separated in this build</td><td>Not separated</td></tr>
+      <tr><td>Stage 1 model weights</td><td>ML</td><td>Flash</td><td>257,296 B</td><td>Measured (linker map)</td></tr>
+      <tr><td>Stage 2 model weights</td><td>ML</td><td>Flash</td><td>65,632 B</td><td>Measured (linker map)</td></tr>
+      <tr><td>Tensor arenas (model working memory)</td><td>ML</td><td>Internal RAM</td><td>40,960 B reserved (32,768 + 8,192)</td><td>Measured (configuration)</td></tr>
+      <tr><td>Feature window (model input)</td><td>ML</td><td>Internal RAM</td><td>1,950 values per window</td><td>Calculated from the input shape</td></tr>
+      <tr><td>Speech clips for replay testing</td><td>Test only</td><td>Flash</td><td>378,880 B, about 34% of the image</td><td>Measured (linker map)</td></tr>
+      <tr><td>Parity vectors and stress harness</td><td>Test only</td><td>Flash</td><td>Only in the parity builds; not in the product build</td><td>Not measured in this lesson</td></tr>
+      <tr><td>Runtime counters and KPI reporter</td><td>Debug</td><td>Flash and internal RAM</td><td>Reporter task stack 4,096 B, plus its code and log strings</td><td>Stack measured (source); code not separated</td></tr>
+      <tr><td>Log strings and diagnostics</td><td>Debug</td><td>Flash</td><td>Part of the 83 KB of other constants in the image</td><td>Calculated (section residue)</td></tr>
+      <tr><td>Calibration</td><td>RTOS</td><td>Flash, as constants</td><td>Microphone gain and similar values are build settings, not stored data</td><td>Measured (build configuration)</td></tr>
+    </table>
+
+    <h3>Why debug and test code count as consumers</h3>
+    <p>Debug and test code is not free just because it is not in the product. It occupies flash in every build that includes it, and it can occupy RAM if its tasks or buffers start at boot. The safest rule is to give each test or debug consumer a name, a build flag, and a line in the inventory, so that its presence or absence is a decision rather than an accident. In this build, the speech clips are compiled into every image, so they are a decision the team has not yet made.</p>
+
+    <div class="lesson-callout warn">
+      <strong>The surprise to plan for.</strong> The speech clips are larger than both neural-network models together. A budget written from the design alone would not have included them. Only the map showed them. Read the map each time the build changes.
+    </div>
+
+    <h2>Inside the ML pipeline: the feature window travels</h2>
+    <p>If you come from embedded firmware, three ML terms carry this section. A <em>feature</em> is a number the signal-processing stage computes from the sound: here, 39 numbers for each 20 ms of audio. A <em>window</em> is a block of consecutive features that the model reads as one input: here 50 frames, so 50 × 39 = 1,950 numbers. An <em>inference</em> is one run of the model on one window.</p>
+    <div class="lesson-callout">
+      <p><strong>Two more terms.</strong> The model's arithmetic is done on <em>8-bit integers</em> (int8): each value takes one byte, instead of four for a 32-bit float. So the window is converted before the model runs. The model's working memory, which holds the intermediate results of each layer, is called its <em>tensor arena</em>.</p>
+    </div>
+    <p>The window does not stay in one place. Follow it through the code:</p>
+    <ol>
+      <li><strong>Feature task.</strong> Computes the 13 MFCC values per frame and keeps them in rolling buffers, with the first and second differences (the delta values). Those buffers are static: 7,800 bytes.</li>
+      <li><strong>Feature task, again.</strong> When a window is complete, it copies the window into its own float tensor on the heap: another 7,800 bytes.</li>
+      <li><strong>The queue.</strong> The window is passed to the inference task <em>by value</em>. Each queue item carries a full float copy, 7,832 bytes, and the queue holds four items: 31,328 bytes on the heap.</li>
+      <li><strong>Inference task.</strong> Converts the window to int8 into a static copy, 1,950 bytes. A second static copy, 1,950 bytes, is kept for the stage 2 model.</li>
+      <li><strong>The model.</strong> Runs inside its arena, which is reserved at 32,768 bytes for stage 1 and uses 3,904 bytes at boot on the current product image.</li>
+    </ol>
+    <p>So at worst the same 1,950-value window exists as floats in three places at the same time. Whether that is necessary is a design question for the team, not a defect. The copies buy simple ownership and buffering when inference is slower than capture. The trade is memory. The architect's job is to know the trade is being made, and to pick the queue depth and the copies on purpose.</p>
+
+    <table class="table-scroll">
+      <tr><th>ML item</th><th>Pool</th><th>Size</th><th>Basis</th></tr>
+      <tr><td>Stage 1 weights</td><td>Flash</td><td>257,296 B</td><td>Measured (linker map)</td></tr>
+      <tr><td>Stage 2 weights</td><td>Flash</td><td>65,632 B</td><td>Measured (linker map)</td></tr>
+      <tr><td>Tensor arenas, reserved</td><td>Static SRAM</td><td>40,960 B</td><td>Configured</td></tr>
+      <tr><td>Tensor arenas, used at boot</td><td>Static SRAM</td><td>3,904 + 2,940 B</td><td>Measured (boot log, current product image)</td></tr>
+      <tr><td>Rolling MFCC and delta buffers</td><td>Static SRAM</td><td>7,800 B</td><td>Calculated*</td></tr>
+      <tr><td>Int8 input copies (stage 1 and 2)</td><td>Static SRAM</td><td>3,900 B</td><td>Calculated*</td></tr>
+      <tr><td>Boot self-test arrays (used once, kept for the run)</td><td>Static SRAM</td><td>9,750 B</td><td>Calculated*</td></tr>
+      <tr><td>Feature window tensor</td><td>Heap</td><td>7,800 B</td><td>Calculated*</td></tr>
+      <tr><td>Inference queue, four items</td><td>Heap</td><td>31,328 B</td><td>Calculated*</td></tr>
+    </table>
+    <p class="lesson-meta">* Calculated from the struct and array definitions in the source, with the 32-bit layout of the chip. Each one should be confirmed with the heap report when you measure your own product.</p>
+
+    <h3>Checking the calculated figures against the device</h3>
+    <p>Take the KPI build, since it is the one that reports memory. Its three internal heap regions total 301,380 bytes at boot. Within one run, the lowest free internal memory was 207,507 bytes. So at least 93,873 bytes of internal memory was in use at the worst moment. That is a lower bound: the true peak is at least this. The product image's boot regions total 305,844 bytes, because its first region is about 4.5 KB larger; the product image has no run-time memory lines to measure the low-water mark.</p>
+    <p>The heap items we can account for add up to about 66 KB on the product image: stacks 20,480 bytes, the frame pool 6,560 bytes, the feature window tensor 7,800 bytes and the inference queue 31,328 bytes. The KPI build adds a 4,096-byte reporter stack, for about 70 KB. Against the lower bound of about 94 KB, about 23 KB is not yet attributed. The likely candidates are the audio driver's DMA buffers, the system task stacks, and the UART buffers. Naming them is a measurement job, not a guess to publish.</p>
+
+    <div class="lesson-callout warn">
+      <strong>Three numbers for internal RAM, and they measure different things.</strong> The memory report divides the static RAM by 327,680 bytes, the board figure the build tool uses. The linker places data and heap in a DRAM address range from 0x3FC88000 to 0x3FCF0000, which is 416 KiB. At boot the device lists three internal heap regions that total 305,844 bytes. Static RAM (93,052 bytes) and the heap regions together come to about 399 KB, so the report's percentages are relative to a smaller base than the chip's data RAM. Pick one definition before you set a limit, and write it down.
+    </div>
+
+
+    <p>The diagram leaves out a few consumers on purpose, because they are not separated in this build: the DMA descriptors inside the audio driver, the FreeRTOS system tasks and timers, the intent router's state beyond its per-class tables, and the debug logs. A product budget must cover them as well, with a line each.</p>
+
+    <h2>Step 3: think about the worst case, not the typical case</h2>
+    <p>A budget that fits the typical run can still fail on the worst one. Before you accept any number, ask what the worst input, the worst timing and the worst configuration would do to it. For an embedded ML product, these are the cases that most often surprise a team that is strong in generic embedded work:</p>
+    <table class="table-scroll">
+      <tr><th>Worst case</th><th>What it does to memory</th><th>How it shows up in this design</th></tr>
+      <tr><td>Largest input the model can see</td><td>Input buffer and first-layer scratch are sized for the maximum, not the average</td><td>The window is always 1,950 values, so the worst case is the typical case here. A variable-length input would change this</td></tr>
+      <tr><td>Two heavy stages in the same second</td><td>Compute and stack depth add up in time, not in memory</td><td>Stage 1 and stage 2 together use about 44% of one core in the worst second measured in the captures</td></tr>
+      <tr><td>Queue full</td><td>Items are dropped, and the drop must be counted rather than blocked on</td><td>The inference queue holds 4 windows; a full queue drops the newest and counts it</td></tr>
+      <tr><td>Arena too small</td><td>Model initialisation fails at boot, not during a run</td><td>The arena is sized by configuration; a too-small arena is a boot error, which is the safest failure to have</td></tr>
+      <tr><td>Heap peak at start-up</td><td>Every allocation made at start-up stacks on top of the others before the first sample</td><td>Measured per region in the KPI captures; the lowest free value in the captures is about 207 KB of internal RAM</td></tr>
+      <tr><td>Model grows after the freeze</td><td>Flash and arena must grow together, and the old image may no longer link</td><td>See the scalability table below</td></tr>
+      <tr><td>Flash partition full</td><td>The image does not link: failure at build time</td><td>The application partition is 2 MB, and the image is about 52% of it</td></tr>
+      <tr><td>Firmware update with a single app slot</td><td>An update overwrites the only application; a failed update leaves no fallback</td><td>The partition table has one factory application and no second slot</td></tr>
+    </table>
+
+    <div class="lesson-takeaway">
+      <strong>Habit to build:</strong> write the worst case next to every consumer. For each row, ask whether the failure happens at build time (cheap), at boot (acceptable), or during a run (expensive). Spend your design effort on the last kind.
+    </div>
+
+    <h2>Step 4: scalability, what changes when the product changes</h2>
+    <p>Most teams plan for the product they have. Architects plan for the changes that will come. For an embedded ML product, the changes fall into a small set of types, and each type moves a different pool. The table below uses the current build as the baseline and shows what each change costs. Every figure is calculated from the model or the build, not measured.</p>
+    <table class="table-scroll">
+      <tr><th>Scenario</th><th>Flash</th><th>Internal RAM</th><th>Compute per inference</th><th>What else it costs</th></tr>
+      <tr><td><strong>Baseline</strong> (current build)</td><td>Image 1,100,416 B; stage 1 weights 257,296 B</td><td>Arena 40,960 B reserved; activation floor 2,091 B</td><td>251,264 MACs; 32.8 ms measured median</td><td>Data and tuning for 13 classes</td></tr>
+      <tr><td><strong>+2 commands</strong> (stage 1, 15 classes)</td><td>+258 parameters, about +264 B</td><td>Negligible</td><td>+256 MACs (0.1%)</td><td>Recordings and acceptance for two commands; two more router entries; two more event names</td></tr>
+      <tr><td><strong>Dense 256 hidden</strong> (stage 1)</td><td>Stage 1 weights about 515 KB; image about 1,357,699 B, 65% of the partition</td><td>Activation floor 2,219 B (+128 B); arena still fits the reserved 32 KB</td><td>502,528 MACs; about 66 ms at the measured rate (scenario)</td><td>Above the proposed 50 ms budget; needs a relaxed budget or a board measurement first</td></tr>
+      <tr><td><strong>Float32 models</strong> (same architecture, no quantization)</td><td>Stage 1 about 1.0 MB, stage 2 about 0.25 MB; image about 2.03 MB, 97% of the partition</td><td>Activations four times larger; arena must be re-sized</td><td>Not measured; the integer kernels currently used would not apply</td><td>Almost no headroom left in flash; the test audio alone would push it over</td></tr>
+      <tr><td><strong>16-bit activations</strong> (16×8 experiment)</td><td>Model 259,424 B (+2,128 B)</td><td>Input buffer doubles: +1,950 B</td><td>Not measured on the device</td><td>The device build did not produce correct output for silence; the issue is open</td></tr>
+      <tr><td><strong>Remove speech clips from the product</strong></td><td>Image 721,536 B, 34% of the partition (−378,880 B)</td><td>None</td><td>None</td><td>Test coverage moves to a test-only build</td></tr>
+      <tr><td><strong>Add a second app slot for updates</strong></td><td>Two 2 MB slots = 4 MB; the 16 MB chip has about 12 MB spare</td><td>None</td><td>None</td><td>The partition table changes and the bootloader must support it; this is a product decision</td></tr>
+      <tr><td><strong>Add one stage 2 class</strong></td><td>+33 parameters, about +34 B</td><td>Negligible</td><td>+32 MACs</td><td>Only runs after stage 1 predicts the set family</td></tr>
+      <tr><td><strong>Compiler optimisation level</strong> (debug, size, or speed)</td><td>Changes the code size; not measured in this build</td><td>Changes stack use slightly</td><td>Changes speed; not measured</td><td>Measure the same captures at each level before choosing</td></tr>
+      <tr><td><strong>Turn ESP-NN kernels off</strong></td><td>Changes the code size; not measured</td><td>None known</td><td>Changes inference time; not measured</td><td>Confirm which kernels run before trusting any speed figure</td></tr>
+      <tr><td><strong>Add Wi-Fi or Bluetooth to the product</strong></td><td>Library code is not linked today; enabling it adds flash; amount not measured</td><td>Stacks and buffers for the stack, not measured</td><td>Radio interrupts share the cores</td><td>Priorities and stacks must be re-planned; the PHY and NVS partitions become used</td></tr>
+    </table>
+
+    <h3>How to read the scalability table</h3>
+    <p>Three patterns in the table are worth carrying to any project. First, compute usually grows slowly with the number of outputs, because only the last layer changes. Second, the hidden width is the lever that moves compute, flash and the arena together. Third, the scenarios that cost the most are the ones that change the number format or the partition layout, because they touch every other consumer at once.</p>
+    <p>The decision the architect owns is the order of the rows. A product that will need OTA should decide the partition layout before the model grows, because a partition change after the freeze is a larger change than a model change.</p>
+
+    <div class="lesson-q">
+      <p><strong>Why not simply choose a float model, since it is more accurate?</strong> On this device a float32 model of the same architecture would still fit, but with almost no flash left, and it would change every arena and every kernel. Accuracy is one axis. The inventory tells you what the accuracy gain costs in the other pools before you commit to it.</p>
+    </div>
+
+    <h2>Step 5: modularity, where to draw the lines</h2>
+    <p>Modularity is the ability to change one consumer without rebuilding the others. For an embedded ML product it is mostly a question of boundaries: which parts of the memory picture a change can touch without touching anything else. Each boundary has a memory cost, and the design should buy only the boundaries it needs.</p>
+    <table class="table-scroll">
+      <tr><th>Boundary</th><th>What it lets you change alone</th><th>Memory cost</th><th>Where it sits in this design</th></tr>
+      <tr><td>Model as a separate artifact</td><td>Replace the model without touching the firmware logic</td><td>Only the model's own size; a header or hash check adds a little</td><td>Model arrays are generated into header files and checked against their manifest at build time</td></tr>
+      <tr><td>Feature contract as one constant</td><td>Change the window shape in one place, with a check that the model agrees</td><td>None</td><td>1,950 values (50 frames by 39) are a shared contract. The build does not yet check it against the model, and the runtime silently accepts a wrong-length input (an open item in the robustness checklist)</td></tr>
+      <tr><td>Arena size as configuration</td><td>Resize the arena for a bigger model without code changes</td><td>Reserved RAM, whether used or not</td><td>Set by a build flag; the reservation is larger than the use</td></tr>
+      <tr><td>Class list as data</td><td>Add or rename classes through the model and the event map</td><td>Small per-class tables in the router</td><td>Event names are mapped in one place; the router tables are per class</td></tr>
+      <tr><td>Build variants as environments</td><td>Build the product, the parity test, the timing build or the replay build from the same source</td><td>Free in the product build if the test code is guarded out; costly if it is not</td><td>Many environments exist; the speech clips are not guarded out, which is the one boundary that leaks</td></tr>
+      <tr><td>Application partition with a second slot</td><td>Update the firmware or the model in the field with a fallback</td><td>Double the application flash</td><td>Not present; this is the main cost of future updates</td></tr>
+    </table>
+    <p>The lesson for the architect is that a boundary is only worth its cost if a real change will cross it. A model boundary is almost always worth having, because models change. A second update slot is worth having only if the product will be updated in the field. Decide each boundary from the scalability table, not from habit.</p>
+
+    <div class="lesson-takeaway">
+      <strong>The rule that ties the sections together:</strong> the worst case tells you which failures are dangerous, the scalability table tells you which changes are coming, and the modularity boundaries tell you which of those changes can be made without touching everything else.
+    </div>
+
+    <h2>Use the memory inventory kit on your own product</h2>
+    <p>The inventory above is something you can produce yourself. The kit accompanying this article produces most of it from your build and your model, so the numbers in your budget come from the same place as the numbers in this lesson.</p>
+
+    <h3>What you get</h3>
+    <ul>
+      <li><strong>A memory report</strong> for a finished PlatformIO build: flash and static RAM by section, the image against the application partition, owners of code and data, the model bytes linked into the firmware, and a check that the linked model matches the deployed file.</li>
+      <li><strong>A model analysis</strong> for a <code>.tflite</code> file, which needs no build: architecture, parameters, multiply-accumulates, quantization, operator coverage, and a check against the firmware's declarations.</li>
+      <li><strong>Unit tests</strong> for both, using only the Python standard library.</li>
+      <li><strong>Sample outputs</strong> from the example build, so you can see the format before you run anything.</li>
+    </ul>
+
+    <h3>Three commands</h3>
+    <pre><code class="lesson-flow">REM build the firmware (PlatformIO)
+pio run -d C:\path\to\your-product\firmware -e your-env
+
+REM memory report for that build
+python C:\path\to\kit\host\build_checks\memory_report.py --project C:\path\to\your-product\firmware --env your-env
+
+REM static analysis of the model (no build needed)
+python C:\path\to\kit\host\artifacts\model_static_analysis.py --project C:\path\to\your-product\firmware</code></pre>
+
+    <h3>How to read the labels</h3>
+    <p>Every number in the report carries one label, and the label tells you how far to trust it. <strong>Measured</strong> means read from a build artifact. <strong>Derived</strong> means arithmetic on measured values. <strong>Source-configured</strong> means written in your source or configuration and not confirmed in the linked binary. <strong>Attributed</strong> means assigned to an owner from symbol data, which is always incomplete. <strong>Runtime pending</strong> means only a running device can give the number. Keep the labels when you quote a figure. A budget without them is a claim.</p>
+
+    <h3>Customising the kit for your product</h3>
+    <p>The kit was written for one product, and it names a few of that product's files and symbols. Changing those names is the whole customisation, and nothing else needs to be edited. The kit README lists each one with its location. In summary:</p>
+    <table class="table-scroll">
+      <tr><th>What you change</th><th>Why it is needed</th></tr>
+      <tr><td>Model array and header names</td><td>The report must find the array in your generated model header</td></tr>
+      <tr><td>Test-audio header</td><td>Lets the report show test assets on their own line. Point it at a missing path if you have none</td></tr>
+      <tr><td>Functional subsystems</td><td>The owner table groups code by the folders you name here</td></tr>
+      <tr><td>Inference task check</td><td>The report reads the inference task's stack and priority from your source</td></tr>
+      <tr><td>Contract checks in the model analysis</td><td>Names of your class-count macros, feature-window header and channel remap array</td></tr>
+      <tr><td>Model folder layout</td><td>The tools expect <code>ml/models/&lt;version&gt;/&lt;kind&gt;/&lt;stage&gt;/</code>. Change the search if yours differs</td></tr>
+    </table>
+    <p>If a name does not match, the tools record it in an <code>unavailable</code> list rather than guessing. Check that list is empty after your first run.</p>
+
+    <h3>What the kit does not do</h3>
+    <ul>
+      <li>It reads symbols with <code>nm</code> and <code>size</code>, not the linker map's per-archive totals, so its owner table is incomplete by construction. It reports how much is unattributed.</li>
+      <li>It measures nothing at run time. Arena use, heap, stack high-water marks and CPU time are pending until you run the device. Lesson 4 shows how to collect them.</li>
+      <li>It does not check accuracy, quantization loss, calibration quality or latency.</li>
+      <li>On Windows it runs against the PlatformIO toolchain that built the image. On other systems you pass the toolchain folder with <code>--toolchain-bin</code>.</li>
+    </ul>
+
+    <div class="lesson-callout">
+      <p><strong>Get the kit.</strong> <a href="../downloads/memory-inventory-kit.zip" class="text-link"><strong>Download memory-inventory-kit.zip</strong></a>. Unzip it anywhere. The folder contains:</p>
+      <ul>
+        <li><code>README.md</code>: requirements, commands, and the customization guide</li>
+        <li><code>host/build_checks/memory_report.py</code>: the memory report for a finished PlatformIO build</li>
+        <li><code>host/artifacts/model_static_analysis.py</code>: the static analysis of a <code>.tflite</code> model</li>
+        <li><code>host/build_checks/test_*.py</code>: unit tests for both tools</li>
+        <li><code>examples/</code>: sample outputs from the example build</li>
+      </ul>
+      <p>The source repository of the example project will be linked here when it is public.</p>
+    </div>
+
+    <h2>A checklist for your own product</h2>
+    <ol>
+      <li>List every consumer, including debug, test and tooling code, with its pool, owner and size. Label each size as measured or calculated.</li>
+      <li>Write the worst case next to each consumer, and mark whether its failure happens at build time, at boot, or during a run.</li>
+      <li>Pick the three or four changes most likely in the next year, and fill in the scalability table for each.</li>
+      <li>Decide the boundaries you need, and for each one, the memory it costs.</li>
+      <li>Re-check the map at every freeze. The largest surprises arrive as consumers nobody listed.</li>
+    </ol>
+
+    <h2>What the example shows</h2>
+    <p>The inventory took one table and a few hours of reading build output. It told the team three things before any model was trained: the chip had enough flash, enough fast RAM for the arenas and the stacks, and a large unused pool for growth. It also showed a test-only consumer that would otherwise have shipped, and a missing second update slot that would matter the first time the product needed a field update.</p>
+    <p>Most of the work was not arithmetic. It was asking, for each consumer, which pool it belongs in, who owns it, whether it is fixed or variable, what happens in the worst case, and which change it would make hardest. Those questions transfer to any chip. The answers change with the chip.</p>
+
+    <h2 id="other-hardware">The same method on Arm-based hardware</h2>
+    <p>Most microcontrollers and edge AI parts today are built around an Arm core. This section describes that family in general terms, with no vendor and no part number. Real parts are variations on it. The questions are the same as for the ESP32-S3 example; only the answers change, and the answers come from the datasheet of the part you choose.</p>
+
+    <h3>The generic hardware</h3>
+    <table class="table-scroll">
+      <tr><th>Block</th><th>What it does</th><th>What the budget needs to know</th></tr>
+      <tr><td>Cortex-M CPU</td><td>Runs the RTOS, the application and, if there is no accelerator, the model</td><td>Stacks, task count, CPU time per window</td></tr>
+      <tr><td>Vector extension (Helium on M-profile cores)</td><td>Runs SIMD arithmetic on the CPU, used by signal processing and by some model kernels</td><td>Whether the kernels are the vector versions; code size changes with them</td></tr>
+      <tr><td>Arm NPU (Ethos-U class, optional)</td><td>Runs integer neural networks on its own hardware</td><td>The model must be compiled for it. The compiler output sets the flash size. The NPU needs its own scratch memory</td></tr>
+      <tr><td>Tightly coupled memory (TCM) and internal SRAM</td><td>Fastest memory, next to the core</td><td>Arena, stacks, feature window, queues, and any NPU scratch</td></tr>
+      <tr><td>On-chip flash or MRAM</td><td>Code, constants, and sometimes weights</td><td>Partition layout, and whether weights can run in place</td></tr>
+      <tr><td>External NOR flash (OctalSPI or xSPI, execute in place)</td><td>Extra storage for weights, code or assets, read through a bus</td><td>Each read costs time as well as bytes. Bandwidth can limit inference</td></tr>
+      <tr><td>External RAM (PSRAM, HyperRAM or SDRAM)</td><td>Large buffers that tolerate slower access</td><td>Access cost, controller setup, and which buffers may live there</td></tr>
+      <tr><td>DMA controller</td><td>Moves audio and data between peripherals and memory without the CPU</td><td>Which memory regions the DMA can reach. Its buffers must sit there</td></tr>
+    </table>
+
+    <h3>Where each inventory item goes</h3>
+    <table class="table-scroll">
+      <tr><th>Budget item (from this lesson)</th><th>Typical home on an Arm-based part</th><th>What changes compared with the ESP32-S3 example</th></tr>
+      <tr><td>Model weights</td><td>External NOR or MRAM, read in place or copied to SRAM</td><td>Reads cost bus time, so bandwidth joins flash size as a budget item</td></tr>
+      <tr><td>Tensor arena</td><td>TCM or internal SRAM</td><td>With an NPU, part of the working memory moves to the NPU's scratch</td></tr>
+      <tr><td>NPU scratch (new item)</td><td>Internal SRAM, sized by the compiler</td><td>A line that did not exist on the ESP32-S3 example</td></tr>
+      <tr><td>Feature window and int8 copies</td><td>TCM or internal SRAM</td><td>Same question, with a faster home to choose from</td></tr>
+      <tr><td>Queues and frame buffers</td><td>Internal SRAM, or external RAM if latency allows</td><td>Latency and buffering decide the home</td></tr>
+      <tr><td>Large buffers (history, logs)</td><td>External RAM</td><td>Same role as PSRAM on the example</td></tr>
+      <tr><td>Stacks</td><td>Internal RAM or TCM</td><td>Same rule: one stack per task, reserved at start</td></tr>
+      <tr><td>Bootloader, partitions, updates</td><td>On-chip or external flash</td><td>Update method and fallback are a product decision</td></tr>
+      <tr><td>Test and debug code</td><td>Flash, in test builds only</td><td>Same rule: a named line in the inventory</td></tr>
+    </table>
+
+    <h3>What changes when there is an NPU</h3>
+    <ul>
+      <li><strong>The compile step sets the size.</strong> The model is converted for the NPU before it runs. Take the inventory from the compiled file, not from the source model.</li>
+      <li><strong>Scratch is a separate cost.</strong> The NPU needs working memory in addition to the CPU arena. Measure it; do not assume it is zero.</li>
+      <li><strong>Some operators fall back to the CPU.</strong> An operator the NPU does not support runs on the CPU. The budget must cover both paths, and the slower one sets the time budget.</li>
+      <li><strong>Bandwidth becomes a budget.</strong> Weights read from external memory every inference take bus time. Check that the reads fit the window period.</li>
+    </ul>
+
+    <h3>Questions to answer for any Arm-based part</h3>
+    <ol>
+      <li>Which memories can the CPU reach fastest, and how large is each?</li>
+      <li>Which memory regions can the DMA controller write to?</li>
+      <li>Where do the weights live, and can they run in place from external memory?</li>
+      <li>Is there an NPU? If so, what is its scratch size, from the compiler report?</li>
+      <li>Which operators fall back to the CPU, and what does that cost in time?</li>
+      <li>What does one external-memory access cost, and how many does one inference make?</li>
+    </ol>
+
+    <div class="lesson-takeaway">
+      <strong>The ESP32-S3 is not an Arm part, and it has no NPU.</strong> The method in this lesson does not depend on either fact. The questions stay the same; the answers come from the datasheet of the chip you choose, and the numbers should be checked against that datasheet rather than copied from any article, this one included.
+    </div>
+
+    <div class="lesson-next">
+      <h2>Keep going</h2>
+      <p>Next: <a href="voice-control-04-dynamic-memory.html">what the device uses while it runs</a>, the part of the inventory that the build cannot show. For the full sequence, see the <a href="voice-control-series.html">series page</a>. Questions or corrections are welcome through <a href="../contact.html">Connect</a>.</p>
+      <p><a href="index.html" class="text-link">&larr; All Embedded ML Lessons</a></p>
+    </div>
+
+    <aside class="lesson-callout" aria-labelledby="ctaTitle" style="margin-top:48px;padding:22px 24px">
+      <h2 id="ctaTitle" style="margin-top:0;font-size:1.3rem">Building an embedded ML product?</h2>
+      <p>Edge2XAI works with engineering teams on the parts of an embedded ML product that are hard to get right: memory and resource budgets, model handoff, on-device measurement, and the training that goes with them. It also works with universities on reproducible labs.</p>
+      <p>If you are defining a product, bring its constraints: the chip you are considering, the models, the latency and memory limits. We will tell you what we would measure first, and what would be a reasonable scope.</p>
+      <p style="margin-bottom:0"><a class="btn btn-primary" href="../contact.html">Contact Edge2XAI</a> &nbsp; <a href="mailto:info@edge2xai.com" class="text-link">info@edge2xai.com</a></p>
+    </aside>
+  </article>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="footer-grid">
+      <div>
+        <h2 class="footer-heading">Edge2XAI</h2>
+        <p>Embedded Systems and EdgeAI knowledge, learning, mentorship, academic engagement, and selective technical advisory.</p>
+      </div>
+      <div>
+        <h2 class="footer-heading">Knowledge</h2>
+        <ul>
+          <li><a href="../books.html#publications">Books &amp; Handbooks</a></li>
+          <li><a href="../books.html#audio-package">Packaged Learning</a></li>
+          <li><a href="../books.html#knowledge-base">Engineering Knowledge</a></li>
+          <li><a href="../books.html#guided-learning">Guided Learning</a></li>
+          <li><a href="../training.html">Mentorship</a></li>
+          <li><a href="index.html">Embedded ML Lessons</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2 class="footer-heading">Connect</h2>
+        <ul>
+          <li><a href="mailto:info@edge2xai.com">info@edge2xai.com</a></li>
+          <li><a href="https://www.linkedin.com/in/satheesh-g-40199719/" target="_blank" rel="noopener">LinkedIn</a></li>
+          <li><a href="https://github.com/Edge2XAI/Edge2XAI" target="_blank" rel="noopener">GitHub</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>&copy; 2026 Edge2XAI. All rights reserved.</span>
+      <span>Bridging Embedded Systems and Edge Intelligence</span>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

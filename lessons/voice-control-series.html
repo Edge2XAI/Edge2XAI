@@ -53,9 +53,9 @@
     <div class="lesson-callout">
       <p><strong>Choose your route.</strong></p>
       <ul>
-        <li><strong>Architect, defining a product:</strong> <a href="voice-control-01-requirements.html">Requirements</a>, then <a href="voice-control-07a-static-memory.html">Memory inventory</a>, then <a href="voice-control-07b-dynamic-memory.html">Dynamic memory</a>. Finish with the Arm-based section at the end of the memory inventory.</li>
-        <li><strong>Firmware engineer new to ML:</strong> <a href="voice-control-07a-static-memory.html">Memory inventory</a>, then <a href="voice-control-07b-dynamic-memory.html">Dynamic memory</a>. These show where an ML pipeline takes memory inside an RTOS application.</li>
-        <li><strong>ML engineer new to microcontrollers:</strong> <a href="voice-control-01-requirements.html">Requirements</a> (the command budget), then <a href="voice-control-07a-static-memory.html">Memory inventory</a>, which explains the memory types and the consumers before any model is trained.</li>
+        <li><strong>Architect, defining a product:</strong> <a href="voice-control-01-requirements.html">Requirements</a>, then <a href="voice-control-02-architecture.html">System architecture</a>, then <a href="voice-control-03-memory-inventory.html">Memory inventory</a>, and <a href="voice-control-05-design-decisions.html">Design decisions</a>. Finish with the Arm-based section at the end of the memory inventory.</li>
+        <li><strong>Firmware engineer new to ML:</strong> <a href="voice-control-02-architecture.html">System architecture</a>, then <a href="voice-control-03-memory-inventory.html">Memory inventory</a>, then <a href="voice-control-04-dynamic-memory.html">Dynamic memory</a>. These show where an ML pipeline takes memory inside an RTOS application.</li>
+        <li><strong>ML engineer new to microcontrollers:</strong> <a href="voice-control-01-requirements.html">Requirements</a> (the command budget), then <a href="voice-control-03-memory-inventory.html">Memory inventory</a>, then <a href="voice-control-05-design-decisions.html">Design decisions</a>, which explains why the model is built the way it is.</li>
       </ul>
     </div>
 
@@ -85,15 +85,13 @@
       <tr><th>Lesson</th><th>The question it answers</th><th>Status</th></tr>
       <tr><td><a href="voice-control-01-requirements.html">1. Product requirements</a></td><td>What must the device do, and what does one more command cost?</td><td>Available</td></tr>
       <tr><td><a href="voice-control-02-architecture.html">2. System architecture</a></td><td>How do the tasks, queues and buffers fit together, and who owns each one?</td><td>Available</td></tr>
-      <tr><td>3. Hardware resource model</td><td>Which memory and peripherals does the chip offer, and which does the product use?</td><td>Covered in part by <a href="voice-control-07a-static-memory.html">Memory inventory</a></td></tr>
-      <tr><td>4. Design decisions</td><td>Why this model, this cadence and this memory layout, and what were the alternatives?</td><td>In preparation</td></tr>
-      <tr><td>5. Implementation walkthrough</td><td>How does a sound become an event, one function at a time?</td><td>In preparation</td></tr>
-      <tr><td>6. Verification</td><td>How is the device checked against the PC, and what can each check not prove?</td><td>In preparation</td></tr>
-      <tr><td><a href="voice-control-07a-static-memory.html">7a. Memory inventory</a></td><td>What does the build reserve, who owns it, and what does an embedded ML product add to an RTOS application?</td><td>Available</td></tr>
-      <tr><td><a href="voice-control-07b-dynamic-memory.html">7b. Dynamic memory</a></td><td>What does the device use while it runs, and how close does it come to the limit?</td><td>Available</td></tr>
-      <tr><td>7c. Timing and CPU</td><td>How long does one inference take, and how much of the cadence does it use?</td><td>In preparation</td></tr>
-      <tr><td>8. Open problems and limits</td><td>What is not yet solved, and what would settle it?</td><td>In preparation</td></tr>
-      <tr><td><a href="voice-control-07a-static-memory.html#other-hardware">9. Other hardware</a></td><td>How does the same method apply to Arm-based parts with an NPU and external memory?</td><td>Included in memory inventory</td></tr>
+      <tr><td><a href="voice-control-03-memory-inventory.html">3. Memory inventory</a></td><td>Which memory and peripherals does the chip offer, what does the build reserve, and who owns it?</td><td>Available</td></tr>
+      <tr><td><a href="voice-control-04-dynamic-memory.html">4. Dynamic memory</a></td><td>What does the device use while it runs, and how close does it come to the limit?</td><td>Available</td></tr>
+      <tr><td><a href="voice-control-05-design-decisions.html">5. Design decisions</a></td><td>Why this model, this cadence and this memory layout, and what were the alternatives?</td><td>Available</td></tr>
+      <tr><td>6. Implementation walkthrough</td><td>How does a sound become an event, one function at a time?</td><td>In preparation</td></tr>
+      <tr><td>7. Verification</td><td>How is the device checked against the PC, and what can each check not prove?</td><td>In preparation</td></tr>
+      <tr><td>8. Timing and CPU</td><td>How long does one inference take, and how much of the cadence does it use?</td><td>In preparation</td></tr>
+      <tr><td>9. Open problems and limits</td><td>What is not yet solved, and what would settle it?</td><td>In preparation</td></tr>
     </table>
 
     <h2>Labels used in every lesson</h2>

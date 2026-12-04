@@ -210,14 +210,14 @@
       <tr><td>Queue item (window copy)</td><td>Features task</td><td>Inference task</td><td>Copied by value through the inference queue</td></tr>
       <tr><td>8-bit input copy</td><td>Inference task</td><td>The model</td><td>Never leaves the inference task</td></tr>
     </table>
-    <p>Two of these hand-offs are copies, and that is a deliberate choice. A copy costs memory. It buys the guarantee that the feature task can keep working on the next window while the inference task still reads the last one. Lesson 7a shows what the copies cost in memory.</p>
+    <p>Two of these hand-offs are copies, and that is a deliberate choice. A copy costs memory. It buys the guarantee that the feature task can keep working on the next window while the inference task still reads the last one. Lesson 3 shows what the copies cost in memory.</p>
 
     <h2>Where the design is still open</h2>
     <p>An architecture is not finished when it runs. These are the points where the device has not yet settled, and where the reader should check before reusing the design.</p>
     <ul>
       <li><strong>Start-up order.</strong> The capture task starts before the features task exists. Frames that arrive first wait in the six-slot frame queue, which holds 120 ms of sound. Earlier evidence from an instrumented build recorded four frames lost at start-up under an earlier order. Whether the current order loses frames is not yet measured.</li>
       <li><strong>Three copies of one window.</strong> The window exists as floats in the features task, in each queue item, and as an 8-bit copy in the inference task. The copies are a design choice, but their cost has not been weighed against the alternatives.</li>
-      <li><strong>Unexplained memory.</strong> Not every byte of the internal heap is yet attributed to a task or a queue. Lesson 7b explains how the start-up checkpoints are used to find the rest.</li>
+      <li><strong>Unexplained memory.</strong> Not every byte of the internal heap is yet attributed to a task or a queue. Lesson 4 explains how the start-up checkpoints are used to find the rest.</li>
     </ul>
 
     <h2>Lab: read the architecture back from a capture</h2>
@@ -243,8 +243,8 @@
 
     <h2>What this lesson does not answer</h2>
     <ul>
-      <li><strong>Memory.</strong> How much each part uses, and how close it comes to the limit, is the subject of lessons 7a and 7b.</li>
-      <li><strong>Time.</strong> How long one decision takes, and how the cadence is used, is the subject of lesson 7c, which is not yet written.</li>
+      <li><strong>Memory.</strong> How much each part uses, and how close it comes to the limit, is the subject of lessons 3 and 4.</li>
+      <li><strong>Time.</strong> How long one decision takes, and how the cadence is used, is the subject of lesson 8, which is not yet written.</li>
       <li><strong>Correctness.</strong> Whether the architecture produces the same output as the PC reference is the subject of the verification lesson. This lesson describes the structure only.</li>
     </ul>
 
@@ -264,7 +264,7 @@
 
     <div class="lesson-next">
       <h2>Keep going</h2>
-      <p>Next: <a href="voice-control-07a-static-memory.html">the memory inventory</a>, which shows what each of these buffers costs in flash and RAM, or <a href="voice-control-07b-dynamic-memory.html">dynamic memory</a>, which shows what the device uses while it runs. For the full sequence, see the <a href="voice-control-series.html">series page</a>. Questions or corrections are welcome through <a href="../contact.html">Connect</a>.</p>
+      <p>Next: <a href="voice-control-03-memory-inventory.html">the memory inventory</a>, which shows what each of these buffers costs in flash and RAM, or <a href="voice-control-04-dynamic-memory.html">dynamic memory</a>, which shows what the device uses while it runs. For the full sequence, see the <a href="voice-control-series.html">series page</a>. Questions or corrections are welcome through <a href="../contact.html">Connect</a>.</p>
       <p><a href="index.html" class="text-link">&larr; All Embedded ML Lessons</a></p>
     </div>
 
