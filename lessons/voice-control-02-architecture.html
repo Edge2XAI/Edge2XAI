@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="description" content="Lesson 2 of the voice-control series: how a real-time audio pipeline is split into RTOS tasks, queues and cores, who owns each buffer, and how to read the architecture from a running device.">
+<meta name="theme-color" content="#06152B">
+<meta name="color-scheme" content="light">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>System Architecture: Tasks, Queues and Ownership — Voice Control Series — Edge2XAI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../css/site.css?v=36">
+<link rel="stylesheet" href="../css/lessons.css?v=1">
+</head>
+<body>
+<a class="skip-link" href="#main-content">Skip to main content</a>
+<header class="site">
+  <div class="wrap nav-row">
+    <a href="../index.html" class="wordmark brand-logo" aria-label="Edge2XAI home"><picture><source media="(max-width:520px)" srcset="../images/brand/neon/e2x-neon-header-symbol.png"><img class="brand-logo-img" src="../images/brand/neon/e2x-neon-header.png" alt="Edge2XAI" width="192" height="56"></picture></a>
+    <nav class="primary" id="primary-nav" aria-label="Primary navigation">
+      <a href="../books.html">Knowledge</a>
+      <a href="../practice.html">Learning</a>
+      <a href="index.html" aria-current="page">Lessons</a>
+      <a href="../edgeverse.html">EdgeVerse</a>
+      <a href="../advisory.html">Advisory</a>
+      <a href="../about.html">About</a>
+    </nav>
+    <a class="btn btn-primary" href="../contact.html">Connect</a>
+    <button class="nav-toggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="primary-nav"><span></span><span></span><span></span></button>
+  </div>
+</header>
+
+<main id="main-content">
+
+  <section class="lesson-hero">
+    <div class="wrap lesson-hero-grid" style="grid-template-columns:1fr">
+      <div class="lesson-copy">
+        <p class="breadcrumb"><a href="../index.html">Home</a> / <a href="index.html">Embedded ML Lessons</a> / <a href="voice-control-series.html">Voice control series</a> / System architecture</p>
+        <p class="eyebrow">Voice control series · Lesson 2</p>
+        <h1>System architecture <em>tasks, queues and ownership.</em></h1>
+        <p class="lead">A voice device must listen every 20 milliseconds and decide every 100. Between those two rates sit tasks, queues and two processor cores, and every buffer in between needs one owner. This lesson shows how the pieces fit, why they are split the way they are, and how to read the architecture from a running device.</p>
+        <p class="lesson-meta">About 30 minutes · No ML background needed · The lab runs on a sample capture from the kit, and on the source repository once it is public</p>
+      </div>
+    </div>
+  </section>
+
+  <article class="lesson-body">
+
+    <div class="lesson-callout">
+      <p><strong>What this article is.</strong> A guide meant to be used on your own product, not only read:</p>
+      <ul>
+        <li><strong>A design method</strong> for splitting a real-time audio pipeline into tasks, queues and cores, and for deciding who owns each buffer.</li>
+        <li><strong>The architecture of a working device</strong>, with its rates, its priorities and its open questions stated as they are.</li>
+        <li><strong>A lab</strong> that reads the architecture back from a sample capture, and a second lab that finds it in the source.</li>
+      </ul>
+      <p><a href="../downloads/memory-inventory-kit.zip" class="text-link"><strong>Download the kit (zip)</strong></a>, which contains the capture reader and its sample captures.</p>
+    </div>
+
+    <h2>The question that comes first</h2>
+    <p>Imagine the device hears the word &ldquo;mute&rdquo;. The sound reaches the microphone and is turned into numbers. A model reads those numbers and decides which word it heard. The product then receives an event. Between the microphone and the event, several things run at the same time, and they cannot wait for one another.</p>
+    <p>The architecture question is: <em>which parts run when, how do they hand work to each other, and who is allowed to change each piece of memory?</em> A wrong answer shows up as a lost word, a late decision, or a buffer that is overwritten while something still reads it. None of these is a model problem, and each one has to be designed out before the model is trained.</p>
+
+    <h2>Background: what a real-time application is made of</h2>
+    <p>A real-time application built on an RTOS has four kinds of parts. Each one is simple. The difficulty is in the connections between them.</p>
+    <table class="table-scroll">
+      <tr><th>Part</th><th>What it is</th><th>What it does for timing</th></tr>
+      <tr><td>Task</td><td>An independent thread of work with its own stack and priority</td><td>The scheduler runs the highest-priority ready task first, so priority decides who is late when the processor is busy</td></tr>
+      <tr><td>Core</td><td>One of the processor's execution units. A dual-core chip can run two tasks at the same time</td><td>Moving a task to another core removes it from contention with the tasks on the first core</td></tr>
+      <tr><td>Queue</td><td>A bounded first-in, first-out channel between two tasks</td><td>It decouples a producer from a consumer. When it is full, the producer must either wait or drop</td></tr>
+      <tr><td>Buffer</td><td>A block of memory that holds data for one or more tasks</td><td>Who writes it and who reads it decides whether two tasks can touch it safely</td></tr>
+    </table>
+    <p>Two of these decisions matter most. The first is what happens when a queue is full: a producer that must not lose data waits, and a producer that must keep up drops and counts. The second is which task owns a buffer at each moment. A buffer with two writers is a race. A buffer that is handed on without a copy is a shared buffer, and the next owner must not change it while the previous one still needs it.</p>
+
+    <h2>Design thinking: the order of the questions</h2>
+    <p>Experienced embedded engineers tend to answer these in roughly this order. Each answer depends on the one before it, so following the order avoids redesigns.</p>
+
+    <h3>1. Start from the rates, not from the code</h3>
+    <p>Write down how often each step must happen and how much time each may take. For this device the microphone delivers a frame every 20 milliseconds. The model looks at the last second of audio, which is 50 frames, and it must decide every 100 milliseconds. Those three numbers fix most of the rest: a decision every five frames, a window that spans fifty frames, and a budget of 100 milliseconds for each decision.</p>
+
+    <h3>2. Split by rate and by hardware</h3>
+    <p>Work that must happen on a fixed beat, such as reading the microphone, belongs on its own task with the highest priority, so that nothing else can delay it. Work that can take longer, such as the model, belongs on a lower-priority task where it can be slow without losing sound. Splitting by hardware means putting the fixed-beat task on one core, and the heavy work on the other, so they never compete for the same execution unit.</p>
+
+    <h3>3. Decide what is allowed to drop, and where</h3>
+    <p>A pipeline with no drops is a pipeline that will eventually block. Decide, for each queue, whether a full queue waits, drops the newest item, or drops the oldest. Then decide whether a drop is a fault or a normal event, and count it either way. This device counts drops in every build, so a lost frame is visible rather than silent.</p>
+
+    <h3>4. Give each buffer one owner</h3>
+    <p>For every buffer, name the task that writes it, the task that reads it, and the moment when ownership passes. If ownership passes through a queue by pointer, the producer must not touch the buffer after sending it. If it passes by copy, memory is spent to avoid the question. Both are valid. Choosing without naming the owner is not.</p>
+
+    <h3>5. Plan the start-up order</h3>
+    <p>The first few seconds are the most fragile. Decide which task starts first, and what happens to data that arrives before its consumer exists. A producer that starts too early fills its queue before anyone reads it. A consumer that starts too early reads an empty queue and may wait forever if it is written badly.</p>
+
+    <h3>6. Keep the build variants on the same structure</h3>
+    <p>Test builds, parity builds and instrumented builds are useful only if they run the same pipeline. Each extra build should differ by a gate, not by a copy. A build that replaces the pipeline with its own loop is testing a different system.</p>
+
+    <h2>Worked example: the architecture of this device</h2>
+    <p>The diagram shows the device's tasks, queues and cores, and the direction data travels. Dashed boxes are optional or conditional.</p>
+    <figure style="margin:28px 0">
+      <div class="table-scroll">
+<svg viewBox="0 0 1000 540" role="img" xmlns="http://www.w3.org/2000/svg" aria-labelledby="archTitle archDesc" style="width:100%;height:auto;min-width:860px;display:block;font-family:IBM Plex Sans,Segoe UI,Arial,sans-serif">
+<title id="archTitle">The pipeline: tasks, queues and the cores they run on</title>
+<desc id="archDesc">Two lanes. Core 0 holds audio capture and the frame queue. Core 1 holds the features task, the inference queue, inference, the intent router and the stage 2 path. Arrows show the data flow: frames are passed to features through the frame queue, windows are passed to inference through the inference queue, and events leave on the serial link. Dashed boxes are optional or conditional.</desc>
+<defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs>
+<rect x="10" y="62" width="980" height="152" rx="12" fill="none" stroke="#9fb3c8" stroke-dasharray="6 4"/>
+<text x="22" y="82" font-size="13" font-weight="600" fill="#1f3550">Core 0 · audio capture</text>
+<rect x="10" y="236" width="980" height="236" rx="12" fill="none" stroke="#9fb3c8" stroke-dasharray="6 4"/>
+<text x="22" y="256" font-size="13" font-weight="600" fill="#1f3550">Core 1 · features and inference</text>
+<text x="22" y="525" font-size="11" fill="#555">Outside the cores: the serial link to the host (UART1, 115 200 baud).</text>
+<rect x="30" y="120" width="120" height="64" rx="8" fill="#eef2f6" stroke="#1f3550" stroke-width="1"/>
+<text x="90.0" y="148.0" text-anchor="middle" font-size="12.5" font-weight="600" fill="#1f3550">Microphone</text>
+<text x="90.0" y="164.0" text-anchor="middle" font-size="12.5"  fill="#1f3550">I2S or codec</text>
+<rect x="190" y="110" width="210" height="84" rx="8" fill="#cfe3f7" stroke="#1d4f7c" stroke-width="1"/>
+<text x="295.0" y="140.0" text-anchor="middle" font-size="12.5" font-weight="600" fill="#1d4f7c">Capture task</text>
+<text x="295.0" y="156.0" text-anchor="middle" font-size="12.5"  fill="#1d4f7c">core 0 · priority 8</text>
+<text x="295.0" y="172.0" text-anchor="middle" font-size="12.5"  fill="#1d4f7c">stack 4 KB</text>
+<rect x="450" y="110" width="210" height="84" rx="8" fill="#e9e4f7" stroke="#4b3a7a" stroke-width="1"/>
+<text x="555.0" y="148.0" text-anchor="middle" font-size="12.5" font-weight="600" fill="#4b3a7a">Frame queue</text>
+<text x="555.0" y="164.0" text-anchor="middle" font-size="12.5"  fill="#4b3a7a">6 frames, 20 ms each</text>
+<rect x="690" y="110" width="250" height="84" rx="8" fill="#e9e4f7" stroke="#4b3a7a" stroke-width="1"/>
+<text x="815.0" y="148.0" text-anchor="middle" font-size="12.5" font-weight="600" fill="#4b3a7a">Frame pool</text>
+<text x="815.0" y="164.0" text-anchor="middle" font-size="12.5"  fill="#4b3a7a">10 buffers, returned after use</text>
+<rect x="450" y="290" width="210" height="84" rx="8" fill="#cfe3f7" stroke="#1d4f7c" stroke-width="1"/>
+<text x="555.0" y="320.0" text-anchor="middle" font-size="12.5" font-weight="600" fill="#1d4f7c">Features task</text>
+<text x="555.0" y="336.0" text-anchor="middle" font-size="12.5"  fill="#1d4f7c">core 1 · priority 7</text>
+<text x="555.0" y="352.0" text-anchor="middle" font-size="12.5"  fill="#1d4f7c">stack 8 KB</text>
+<rect x="190" y="290" width="210" height="84" rx="8" fill="#e9e4f7" stroke="#4b3a7a" stroke-width="1"/>
+<text x="295.0" y="328.0" text-anchor="middle" font-size="12.5" font-weight="600" fill="#4b3a7a">Inference queue</text>
+<text x="295.0" y="344.0" text-anchor="middle" font-size="12.5"  fill="#4b3a7a">4 windows, copied by value</text>
+<rect x="30" y="290" width="130" height="84" rx="8" fill="#c4ebe7" stroke="#0b5e5b" stroke-width="1"/>
+<text x="95.0" y="320.0" text-anchor="middle" font-size="12.5" font-weight="600" fill="#0b5e5b">Inference</text>
+<text x="95.0" y="336.0" text-anchor="middle" font-size="12.5"  fill="#0b5e5b">core 1 · priority</text>
+<text x="95.0" y="352.0" text-anchor="middle" font-size="12.5"  fill="#0b5e5b">6</text>
+<rect x="30" y="410" width="180" height="60" rx="8" fill="#eef2f6" stroke="#1f3550" stroke-width="1"/>
+<text x="120.0" y="436.0" text-anchor="middle" font-size="12.5" font-weight="600" fill="#1f3550">Intent router</text>
+<text x="120.0" y="452.0" text-anchor="middle" font-size="12.5"  fill="#1f3550">votes, cooldown</text>
+<rect x="250" y="410" width="200" height="60" rx="8" fill="#c4ebe7" stroke="#0b5e5b" stroke-width="1" stroke-dasharray="5 4"/>
+<text x="350.0" y="436.0" text-anchor="middle" font-size="12.5" font-weight="600" fill="#0b5e5b">Stage 2 (channel)</text>
+<text x="350.0" y="452.0" text-anchor="middle" font-size="12.5"  fill="#0b5e5b">only if stage 1 says set_a</text>
+<rect x="30" y="490" width="180" height="36" rx="8" fill="#eef2f6" stroke="#1f3550" stroke-width="1"/>
+<text x="120.0" y="512.0" text-anchor="middle" font-size="12.5" font-weight="600" fill="#1f3550">Serial events (UART1)</text>
+<rect x="690" y="410" width="250" height="60" rx="8" fill="#f4f4f4" stroke="#555555" stroke-width="1" stroke-dasharray="5 4"/>
+<text x="815.0" y="436.0" text-anchor="middle" font-size="12.5" font-weight="600" fill="#555555">KPI reporter</text>
+<text x="815.0" y="452.0" text-anchor="middle" font-size="12.5"  fill="#555555">KPI build only · core 0 · priority 1</text>
+<line x1="150" y1="152" x2="190" y2="152" stroke="#555" stroke-width="1.8" marker-end="url(#ah)"/>
+<text x="170" y="144" font-size="11" fill="#444" text-anchor="middle">PCM</text>
+<line x1="400" y1="152" x2="450" y2="152" stroke="#555" stroke-width="1.8" marker-end="url(#ah)"/>
+<text x="425" y="144" font-size="11" fill="#444" text-anchor="middle">frames</text>
+<line x1="555" y1="194" x2="555" y2="290" stroke="#555" stroke-width="1.8" marker-end="url(#ah)"/>
+<text x="585" y="246" font-size="11" fill="#444" text-anchor="middle">every 20 ms</text>
+<line x1="450" y1="330" x2="400" y2="330" stroke="#555" stroke-width="1.8" marker-end="url(#ah)"/>
+<text x="425" y="322" font-size="11" fill="#444" text-anchor="middle">window</text>
+<line x1="190" y1="330" x2="160" y2="330" stroke="#555" stroke-width="1.8" marker-end="url(#ah)"/>
+<text x="175" y="322" font-size="11" fill="#444" text-anchor="middle"></text>
+<line x1="105" y1="374" x2="105" y2="410" stroke="#555" stroke-width="1.8" marker-end="url(#ah)"/>
+<text x="136" y="396" font-size="11" fill="#444" text-anchor="middle">stage 1</text>
+<line x1="120" y1="470" x2="120" y2="490" stroke="#555" stroke-width="1.8" marker-end="url(#ah)"/>
+<line x1="660" y1="300" x2="800" y2="194" stroke="#555" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#ah)"/>
+<text x="745" y="250" font-size="11" fill="#444" text-anchor="middle">returns</text>
+</svg>
+      </div>
+      <figcaption style="font-size:.9rem;color:var(--ink-soft,#4a5a6a);margin-top:8px">Figure 1. The pipeline on the two cores. Frames pass left to right on core 0 and down to core 1. A window is copied into the inference queue, and events leave on the serial link.</figcaption>
+    </figure>
+
+    <h3>The tasks</h3>
+    <table class="table-scroll">
+      <tr><th>Task</th><th>Core</th><th>Priority</th><th>Stack</th><th>Role</th></tr>
+      <tr><td><code>i2s_capture</code></td><td>0</td><td>8</td><td>4,096 B</td><td>Reads the microphone every 20 ms and puts a frame on the frame queue</td></tr>
+      <tr><td><code>features_pipe</code></td><td>1</td><td>7</td><td>8,192 B</td><td>Turns each frame into 13 MFCC values, keeps a rolling window of 50 frames, and submits a window every 5 frames</td></tr>
+      <tr><td><code>inference</code></td><td>1</td><td>6</td><td>8,192 B</td><td>Converts the window to 8-bit numbers, runs the model, runs stage 2 when needed, and sends the result to the router</td></tr>
+      <tr><td><code>kpi</code> (KPI build only)</td><td>0</td><td>1</td><td>4,096 B</td><td>Prints memory and CPU figures once a second. Not in the product image</td></tr>
+    </table>
+    <p>The priorities follow the rate. Capture is highest because a missed frame is lost sound. Features comes next, because a late window delays every later decision. Inference is lowest, because it is the work that can wait without losing anything.</p>
+
+    <h3>The queues</h3>
+    <table class="table-scroll">
+      <tr><th>Queue</th><th>Depth</th><th>What it carries</th><th>When it is full</th></tr>
+      <tr><td>Frame queue</td><td>6 frames (120 ms)</td><td>Pointers to frames of 320 samples</td><td>The newest frame is dropped and its buffer is returned to the pool. The drop is counted in every build</td></tr>
+      <tr><td>Frame pool</td><td>10 buffers</td><td>Frames waiting to be reused</td><td>Not applicable; a frame is returned after use</td></tr>
+      <tr><td>Inference queue</td><td>4 windows</td><td>A full copy of each window, 7,832 bytes per item (calculated)</td><td>The newest window is dropped and the drop is counted</td></tr>
+    </table>
+
+    <h3>The rates</h3>
+    <table class="table-scroll">
+      <tr><th>Quantity</th><th>Value</th><th>Where it comes from</th></tr>
+      <tr><td>Frame period</td><td>20 ms</td><td>Source constant, <code>AUDIO_PIPELINE_FRAME_MS</code></td></tr>
+      <tr><td>Window</td><td>50 frames, one second of audio</td><td>Source constant, <code>FEATURE_BUFFER_FRAMES</code></td></tr>
+      <tr><td>Decision cadence</td><td>Every 5 frames, 100 ms</td><td>Source constant, <code>FEATURE_INFER_STRIDE_FRAMES</code></td></tr>
+      <tr><td>Median inference time</td><td>32.8 ms, about a third of the cadence</td><td>Measured in the KPI captures</td></tr>
+    </table>
+
+    <h3>The event path</h3>
+    <p>When the model has a result, the inference task passes it to the intent router. The router is a vote over the last few decisions: a command must win several times before it is reported, and it is then suppressed for a short cooldown. Only then does the event leave on the serial link. The router, not the model, decides what the product hears. The serial link carries ten event names. The spoken word &ldquo;halt&rdquo; is sent as <code>mute</code>.</p>
+
+    <h3>Build variants on the same structure</h3>
+    <table class="table-scroll">
+      <tr><th>Build</th><th>What it adds or removes</th><th>What it must not change</th></tr>
+      <tr><td>Product</td><td>Live microphone, no reporter, no test audio</td><td>The task, queue and cadence structure above</td></tr>
+      <tr><td>KPI</td><td>The reporter, and start-up memory checkpoints</td><td>The pipeline. The checkpoints only print</td></tr>
+      <tr><td>Test-vector replay</td><td>Built-in speech clips instead of the microphone</td><td>The pipeline after the frame source</td></tr>
+      <tr><td>Parity</td><td>Fixed input vectors sent straight to the model, with no capture or features</td><td>Nothing in the pipeline is tested by this build. It tests the model only</td></tr>
+    </table>
+
+    <h2>Who owns each buffer</h2>
+    <p>The table answers the question from design step 4 for each buffer in the device.</p>
+    <table class="table-scroll">
+      <tr><th>Buffer</th><th>Written by</th><th>Read by</th><th>Handed on by</th></tr>
+      <tr><td>Audio frame</td><td>Capture task</td><td>Features task</td><td>Pointer through the frame queue. Returned to the pool after use</td></tr>
+      <tr><td>Feature buffer (rolling MFCC and deltas)</td><td>Features task</td><td>Features task</td><td>Never leaves the features task</td></tr>
+      <tr><td>Window tensor</td><td>Features task</td><td>Features task</td><td>Copied into each queue item</td></tr>
+      <tr><td>Queue item (window copy)</td><td>Features task</td><td>Inference task</td><td>Copied by value through the inference queue</td></tr>
+      <tr><td>8-bit input copy</td><td>Inference task</td><td>The model</td><td>Never leaves the inference task</td></tr>
+    </table>
+    <p>Two of these hand-offs are copies, and that is a deliberate choice. A copy costs memory. It buys the guarantee that the feature task can keep working on the next window while the inference task still reads the last one. Lesson 7a shows what the copies cost in memory.</p>
+
+    <h2>Where the design is still open</h2>
+    <p>An architecture is not finished when it runs. These are the points where the device has not yet settled, and where the reader should check before reusing the design.</p>
+    <ul>
+      <li><strong>Start-up order.</strong> The capture task starts before the features task exists. Frames that arrive first wait in the six-slot frame queue, which holds 120 ms of sound. Earlier evidence from an instrumented build recorded four frames lost at start-up under an earlier order. Whether the current order loses frames is not yet measured.</li>
+      <li><strong>Three copies of one window.</strong> The window exists as floats in the features task, in each queue item, and as an 8-bit copy in the inference task. The copies are a design choice, but their cost has not been weighed against the alternatives.</li>
+      <li><strong>Unexplained memory.</strong> Not every byte of the internal heap is yet attributed to a task or a queue. Lesson 7b explains how the start-up checkpoints are used to find the rest.</li>
+    </ul>
+
+    <h2>Lab: read the architecture back from a capture</h2>
+    <p>The lab needs only the kit and Python 3. It reads the architecture from the figures a running device reports, and checks them against the design.</p>
+
+    <h3>Part A: from a sample capture (no board)</h3>
+    <ol>
+      <li>Unzip the kit and open a command window in its folder.</li>
+      <li>Summarise the silence sample:
+        <pre><code class="lesson-flow">python host\kpi\runtime_kpi.py examples\kpi_silence_capture.txt --md out\arch_silence.md</code></pre>
+      </li>
+      <li>Find the CPU share of each task, and check it against the table above. The inference task should be the only one above 1%, at about 20%. The capture and features tasks should each be below 1%. The reporter should be about 3.7%, and it is not in the product image.</li>
+      <li>Count the windows. A decision every 100 ms over 120 seconds gives at most 1,200. The silence sample reports 1,174. The first decision comes after the first full second of audio, which removes about ten decisions, so the expected count is about 1,190. The gap of about 16 is not explained by this lesson. Note it, and do not force it to match.</li>
+    </ol>
+
+    <h3>Part B: from the source (repository, when public)</h3>
+    <ol>
+      <li>Find every task the firmware creates: search for <code>xTaskCreate</code> and <code>xTaskCreatePinnedToCore</code>. You should find the capture task, the features task and the inference task, and the reporter only in the KPI build.</li>
+      <li>Find every queue: search for <code>xQueueCreate</code>. Check its depth and its item size against the queue table.</li>
+      <li>Find the stride and the frame period. Check that five frames of 20 milliseconds give the 100-millisecond decision cadence.</li>
+      <li>Find the order in which the application starts the pipeline, and compare it with the start-up question above.</li>
+    </ol>
+
+    <h2>What this lesson does not answer</h2>
+    <ul>
+      <li><strong>Memory.</strong> How much each part uses, and how close it comes to the limit, is the subject of lessons 7a and 7b.</li>
+      <li><strong>Time.</strong> How long one decision takes, and how the cadence is used, is the subject of lesson 7c, which is not yet written.</li>
+      <li><strong>Correctness.</strong> Whether the architecture produces the same output as the PC reference is the subject of the verification lesson. This lesson describes the structure only.</li>
+    </ul>
+
+    <h2>Summary</h2>
+    <table class="table-scroll">
+      <tr><th>Question</th><th>Answer for this device</th><th>Basis</th></tr>
+      <tr><td>How many tasks does the product run?</td><td>Three: capture, features and inference. The reporter is in the KPI build only</td><td>Measured (from source)</td></tr>
+      <tr><td>How often does the device decide?</td><td>Every 5 frames, which is every 100 ms</td><td>Calculated from constants, and measured</td></tr>
+      <tr><td>Where can data be lost?</td><td>At the frame queue and the inference queue, when they are full. Drops are counted in the instrumented builds</td><td>Measured (from source)</td></tr>
+      <tr><td>Who is late first when the processor is busy?</td><td>The inference task, because it has the lowest priority</td><td>Stated by design</td></tr>
+      <tr><td>Is any frame lost at start-up?</td><td>Not yet measured on the current build</td><td>Not measured</td></tr>
+    </table>
+
+    <div class="lesson-takeaway">
+      <strong>The mental model:</strong> rates set the design, priorities decide who waits, queues decide what happens when someone is late, and every buffer needs one owner at each moment. Most architecture bugs are an owner that was never named.
+    </div>
+
+    <div class="lesson-next">
+      <h2>Keep going</h2>
+      <p>Next: <a href="voice-control-07a-static-memory.html">the memory inventory</a>, which shows what each of these buffers costs in flash and RAM, or <a href="voice-control-07b-dynamic-memory.html">dynamic memory</a>, which shows what the device uses while it runs. For the full sequence, see the <a href="voice-control-series.html">series page</a>. Questions or corrections are welcome through <a href="../contact.html">Connect</a>.</p>
+      <p><a href="index.html" class="text-link">&larr; All Embedded ML Lessons</a></p>
+    </div>
+
+    <aside class="lesson-callout" aria-labelledby="ctaTitle" style="margin-top:48px;padding:22px 24px">
+      <h2 id="ctaTitle" style="margin-top:0;font-size:1.3rem">Building an embedded ML product?</h2>
+      <p>Edge2XAI works with engineering teams on the parts of an embedded ML product that are hard to get right: memory and resource budgets, model handoff, on-device measurement, and the training that goes with them. It also works with universities on reproducible labs.</p>
+      <p>If you are defining a product, bring its constraints: the chip you are considering, the models, the latency and memory limits. We will tell you what we would measure first, and what would be a reasonable scope.</p>
+      <p style="margin-bottom:0"><a class="btn btn-primary" href="../contact.html">Contact Edge2XAI</a> &nbsp; <a href="mailto:info@edge2xai.com" class="text-link">info@edge2xai.com</a></p>
+    </aside>
+  </article>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="footer-grid">
+      <div>
+        <h2 class="footer-heading">Edge2XAI</h2>
+        <p>Embedded Systems and EdgeAI knowledge, learning, mentorship, academic engagement, and selective technical advisory.</p>
+      </div>
+      <div>
+        <h2 class="footer-heading">Knowledge</h2>
+        <ul>
+          <li><a href="../books.html#publications">Books &amp; Handbooks</a></li>
+          <li><a href="../books.html#audio-package">Packaged Learning</a></li>
+          <li><a href="../books.html#knowledge-base">Engineering Knowledge</a></li>
+          <li><a href="../books.html#guided-learning">Guided Learning</a></li>
+          <li><a href="../training.html">Mentorship</a></li>
+          <li><a href="index.html">Embedded ML Lessons</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2 class="footer-heading">Connect</h2>
+        <ul>
+          <li><a href="mailto:info@edge2xai.com">info@edge2xai.com</a></li>
+          <li><a href="https://www.linkedin.com/in/satheesh-g-40199719/" target="_blank" rel="noopener">LinkedIn</a></li>
+          <li><a href="https://github.com/Edge2XAI/Edge2XAI" target="_blank" rel="noopener">GitHub</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>&copy; 2026 Edge2XAI. All rights reserved.</span>
+      <span>Bridging Embedded Systems and Edge Intelligence</span>
+    </div>
+  </div>
+</footer>
+</body>
+</html>
