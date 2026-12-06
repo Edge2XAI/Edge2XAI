@@ -111,13 +111,13 @@
     <table>
       <tr><th>ID</th><th>Requirement</th><th>Proposed value</th><th>What the evidence shows</th><th>Status</th></tr>
       <tr><td>R-1</td><td>Window cadence</td><td>100 ms</td><td>No window took 100 ms or more in four 120-second KPI captures</td><td>Measured; value proposed</td></tr>
-      <tr><td>R-2</td><td>Stage 1 inference time</td><td>Median under 50 ms; slowest window under 60 ms</td><td>Median 32.8 ms; slowest window 35.2 ms in the set-command capture</td><td>Measured; value proposed</td></tr>
+      <tr><td>R-2</td><td>Stage 1 inference time</td><td>Median under 50 ms; slowest window under 60 ms</td><td>Production (weights in PSRAM, ESP-NN on): median 11.3 ms, slowest window 13.2 ms in a 30-minute silence soak. Flash-weights build (earlier capture set): median 32.8 ms, slowest 35.2 ms</td><td>Measured; value proposed</td></tr>
       <tr><td>R-3</td><td>Time from end of a word to the event</td><td>To be agreed</td><td>Not measured end to end</td><td>Not measured</td></tr>
       <tr><td>R-4</td><td>False events in silence</td><td>To be agreed with the product owner</td><td>Two 120-second silence captures gave no intent events. An earlier 60-second quiet capture gave four</td><td>Measured in part; no threshold</td></tr>
       <tr><td>R-5</td><td>Recall per command</td><td>To be agreed for each event</td><td>Offline, the deployed 8-bit model recalls &ldquo;volume up&rdquo; in about 70% of windows</td><td>Measured offline; not accepted</td></tr>
       <tr><td>R-6</td><td>Flash use</td><td>Under 75% of the application partition</td><td>Firmware image 1,100,416 bytes, 52.5% of the partition</td><td>Measured; value proposed</td></tr>
       <tr><td>R-7</td><td>Static RAM use</td><td>Under 70% of the RAM the owner names</td><td>93,052 bytes of static RAM, against the 327,680-byte figure the build tool uses</td><td>Measured; base to be agreed</td></tr>
-      <tr><td>R-8</td><td>Free internal memory at the worst moment</td><td>At least 100 KB free (proposed)</td><td>Lowest free internal memory about 207.5 KB in the KPI captures, with PSRAM at about 8.3 MB free</td><td>Measured; value proposed</td></tr>
+      <tr><td>R-8</td><td>Free internal memory at the worst moment</td><td>At least 100 KB free (proposed)</td><td>Production: about 275 KB free internal over the 30-minute soak, with PSRAM at about 7.96 MB free (measured). Flash-weights build (earlier capture set): lowest free internal about 207.5 KB</td><td>Measured; value proposed</td></tr>
       <tr><td>R-9</td><td>Power</td><td>Not specified</td><td>Not measured</td><td>Not measured</td></tr>
       <tr><td>R-10</td><td>Time from power-on to a passing self-test</td><td>Under 5 s (proposed)</td><td>1.24 s on the product image boot log, from power-on to the self-test line</td><td>Measured; value proposed</td></tr>
       <tr><td>R-11</td><td>Device output matches the PC reference</td><td>Exact match for fixed test inputs</td><td>130 of 130 checks pass on the parity image. One live window differs, and its cause is open</td><td>Partly met</td></tr>
@@ -133,10 +133,10 @@
     <pre><code class="lesson-flow">input (1,950) x hidden (128)  +  hidden (128) x classes (13)
 = 249,600 + 1,664
 = 251,264 multiply-accumulates per inference            calculated</code></pre>
-    <p>Adding one class adds one output neuron. That neuron connects to the 128 hidden values, so it adds 128 multiply-accumulates and 129 parameters (128 weights and one bias). Multiplied by the flash cost per parameter of the deployed model, that is about 132 bytes.</p>
+    <p>Adding one class adds one output neuron. That neuron connects to the 128 hidden values, so it adds 128 multiply-accumulates and 129 parameters (128 weights and one bias). Multiplied by the storage cost per parameter of the deployed model, that is about 132 bytes in flash and about 132 bytes in PSRAM, because the production build copies the weights to PSRAM at boot.</p>
     <table class="table-scroll">
       <tr><th>Classes</th><th>Multiply-accumulates</th><th>Added</th><th>Flash (approx.)</th><th>Latency (scenario)</th></tr>
-      <tr><td>13 (current)</td><td>251,264</td><td>0</td><td>257,296 B (measured)</td><td>32.8 ms (measured)</td></tr>
+      <tr><td>13 (current)</td><td>251,264</td><td>0</td><td>257,296 B (measured)</td><td>11.3 ms (measured, PSRAM weights); 32.8 ms (earlier, flash weights)</td></tr>
       <tr><td>15</td><td>251,520</td><td>+256</td><td>257,560 B</td><td>32.8 ms</td></tr>
       <tr><td>18</td><td>251,904</td><td>+640</td><td>257,956 B</td><td>32.9 ms</td></tr>
       <tr><td>23</td><td>252,544</td><td>+1,280</td><td>258,616 B</td><td>33.0 ms</td></tr>
@@ -154,7 +154,7 @@
       <tr><th>Hidden neurons</th><th>Multiply-accumulates</th><th>Parameters</th><th>Flash (approx.)</th><th>Latency (scenario)</th><th>Within 50 ms?</th></tr>
       <tr><td>64</td><td>125,632</td><td>125,709</td><td>129 KB</td><td>16.4 ms</td><td>Yes</td></tr>
       <tr><td>96</td><td>188,448</td><td>188,557</td><td>193 KB</td><td>24.6 ms</td><td>Yes</td></tr>
-      <tr><td><strong>128 (current)</strong></td><td><strong>251,264</strong></td><td><strong>251,405</strong></td><td><strong>257 KB</strong></td><td><strong>32.8 ms</strong></td><td><strong>Yes</strong></td></tr>
+      <tr><td><strong>128 (current)</strong></td><td><strong>251,264</strong></td><td><strong>251,405</strong></td><td><strong>257 KB</strong></td><td><strong>11.3 ms (PSRAM weights)</strong></td><td><strong>Yes</strong></td></tr>
       <tr><td>192</td><td>376,896</td><td>377,101</td><td>386 KB</td><td>49.2 ms</td><td>Yes, with almost no margin</td></tr>
       <tr><td>256</td><td>502,528</td><td>502,797</td><td>515 KB</td><td>65.6 ms</td><td>No</td></tr>
       <tr><td>512</td><td>1,005,056</td><td>1,005,581</td><td>1,029 KB</td><td>131.2 ms</td><td>No, and over the 100 ms window</td></tr>

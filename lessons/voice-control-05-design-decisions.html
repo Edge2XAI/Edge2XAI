@@ -103,7 +103,7 @@
       <tr><td>D2</td><td>Two-stage model: stage 2 resolves the set family only after stage 1 predicts it</td><td>Accepted with a limitation</td><td>D2</td></tr>
       <tr><td>D3</td><td>Eight-bit integer model, not the 16-bit activation variant</td><td>Accepted with a limitation</td><td>D3</td></tr>
       <tr><td>D4</td><td>Intent router: three votes out of ten, a score threshold of 20 and a two-second cooldown</td><td>Accepted, tuned by hand, under review</td><td>D4</td></tr>
-      <tr><td>D5</td><td>Static tensor arena in internal memory, reserved at 32 KB for stage 1</td><td>Open (reserved size)</td><td>D5</td></tr>
+      <tr><td>D5</td><td>Static tensor arena in internal memory, reserved at 16 KB for stage 1</td><td>Closed: 16 KB reserved, 3,904 B used (about 4 times the use)</td><td>D5</td></tr>
       <tr><td>D6</td><td>Capture on core 0 at the highest priority; features and inference on core 1</td><td>Accepted</td><td>D6</td></tr>
       <tr><td>D7</td><td>Events leave on a serial link, not over a radio</td><td>Accepted for the PoC; open for a product</td><td>D7</td></tr>
       <tr><td>D8</td><td>Microphone through a codec with fixed gain, not a raw digital microphone</td><td>Accepted</td><td>D8</td></tr>
@@ -118,7 +118,7 @@
     <p><strong>Context.</strong> The microphone delivers a frame every 20 ms. A command is a word of a few hundred milliseconds, and the product needs a decision soon after it ends.</p>
     <p><strong>Decision.</strong> The features task submits a window to inference every five frames, which is every 100 ms. Each window spans fifty frames, one second of audio, so each decision looks at the last second.</p>
     <p><strong>Alternatives.</strong> A decision every frame, which would need five times the compute. A decision every 200 ms, which halves the load but adds a fifth of a second to every reaction. A longer window, which gives the model more context but makes every window more expensive to fill and to copy.</p>
-    <p><strong>Evidence.</strong> The median stage 1 inference takes 32.8 ms, about a third of the 100 ms cadence. No window in four 120-second captures reached 100 ms. The compute side of the alternatives is priced in lesson 1.</p>
+    <p><strong>Evidence.</strong> The median stage 1 inference takes 11.3 ms in production (weights in PSRAM), about a ninth of the 100 ms cadence. With weights in flash it was 32.8 ms. No window in four 120-second captures reached 100 ms. The compute side of the alternatives is priced in lesson 1.</p>
     <p><strong>Consequences.</strong> Reaction time is bounded below by the cadence. The model must finish within its share of the cadence, which is why the model width is a budget item.</p>
     <p><strong>Status and trigger.</strong> Accepted. Reopen if the end-to-end reaction time requirement (R-3 in lesson 1) cannot be met, or if the inference time rises above about half the cadence.</p>
 
@@ -146,11 +146,11 @@
     <p><strong>Consequences.</strong> Reaction time includes the vote. Every class carries its own timing, so a new class adds a row to each per-class table.</p>
     <p><strong>Status.</strong> Accepted, tuned by hand, under review. Recognition in mixed sessions is not yet reliable: the known-issues list records a stop-or-halt success rate of about 55 to 80 percent in those sessions. The router's tuning has not been agreed against a product threshold.</p>
 
-    <h3>D5 · A static arena in internal memory, reserved at 32 KB</h3>
+    <h3>D5 · A static arena in internal memory, reserved at 16 KB</h3>
     <p><strong>Context.</strong> The runtime needs a block of working memory for the model's intermediate values. The block can come from the heap, from external memory, or be fixed at build time.</p>
     <p><strong>Decision.</strong> A fixed block in internal memory, sized in the build. Thirty-two kilobytes are reserved for stage 1 and eight for stage 2.</p>
     <p><strong>Alternatives.</strong> An arena taken from the heap at start-up, which is flexible and can fragment. An arena in external memory, which frees internal memory but makes every access slower.</p>
-    <p><strong>Evidence.</strong> Internal placement is what the code does. The reserved size is larger than the measured use: stage 1 uses 3,904 bytes, so the reservation is about 8.4 times the use. Stage 2 uses about a third of its reservation, which is a smaller gap.</p>
+    <p><strong>Evidence.</strong> Internal placement is what the code does. The reserved size is larger than the measured use: stage 1 reserves 16,384 bytes and uses 3,904 bytes, about 4.2 times the use. The reservation was 32,768 bytes until the memory review. Stage 2 uses about a third of its reservation, which is a smaller gap.</p>
     <p><strong>Consequences.</strong> The fixed block is safe and predictable. It also spends internal memory that the stacks and queues could use.</p>
     <p><strong>Status.</strong> Open. The reserved size has not been reduced to the measured use, because the margin for a larger model has not been decided. Lesson 3 shows what the reservation costs.</p>
 
@@ -225,7 +225,7 @@
         <pre><code class="lesson-flow">python host\kpi\runtime_kpi.py examples\kpi_silence_capture.txt --md out\d1_silence.md</code></pre>
       </li>
       <li>Find <code>ml.inference_ms.median</code> and <code>ml.over_100ms</code>. The median should be about a third of 100 ms, and the count over 100 ms should be zero. That supports D1 and the reaction-time limit it sets.</li>
-      <li>Check D5 against the same numbers. The arena figures in lesson 3 give the reservation and the measured use. Divide the reservation by the use. The result should be about 8, and it is the number that keeps D5 open.</li>
+      <li>Check D5 against the same numbers. The arena figures in lesson 3 give the reservation and the measured use. Divide the reservation by the use. With the current 16 KB reservation the result is about 4. The earlier 32 KB reservation was about 8 times the use, and it was reduced after the review.</li>
       <li>Check D6 against the CPU shares in the same summary. The inference task should be the largest, and the capture and features tasks should be below 1% each.</li>
     </ol>
 
@@ -262,7 +262,7 @@ Revisit when: [the number or event that would reopen it]</code></pre>
       <tr><td>Why two models?</td><td>The set family confused the single model as a group</td><td>Accepted with a limitation</td></tr>
       <tr><td>Why eight-bit numbers?</td><td>The sixteen-bit variant is more accurate but not yet deployable</td><td>Accepted with a limitation</td></tr>
       <tr><td>Why wait for three votes?</td><td>A single decision is not reliable enough to report</td><td>Accepted, under review</td></tr>
-      <tr><td>What is still open?</td><td>The arena size, the optimisation level, the test audio in the product image, and the model version of record</td><td>Open</td></tr>
+      <tr><td>What is still open?</td><td>The optimisation level, the test audio in the product image, and the model version of record</td><td>Open</td></tr>
     </table>
 
     <div class="lesson-takeaway">

@@ -154,7 +154,7 @@ not yet attributed                         23,609 B   calculated difference</cod
     <p>About 23 KB of the internal heap is not yet attributed. The likely candidates are the audio driver's DMA buffers, the system task stacks, and the UART buffers. Naming them is a job for measurement, and this lesson does not guess at them.</p>
 
     <h3>Two maxima, two definitions</h3>
-    <p>Inference time has two maxima in this device. The firmware keeps its own running maximum: 33.6 ms in the silence run. The reader script takes the maximum over every per-window line in the same capture: 34.2 ms in silence, 35.1 ms in speech, and 35.2 ms with a set command. The median is 32.8 ms in every run. Both maxima are correct for what they measure. The lesson is the habit: name the maximum you quote, and compare it with the limit it is meant to test. The limit in this product is 100 ms per window, and no window in any run came close to it.</p>
+    <p>The figures below come from the flash-weights capture set; the production build with PSRAM weights runs at a median of about 11.3 ms. Inference time has two maxima in this device. The firmware keeps its own running maximum: 33.6 ms in the silence run. The reader script takes the maximum over every per-window line in the same capture: 34.2 ms in silence, 35.1 ms in speech, and 35.2 ms with a set command. The median is 32.8 ms in every run. Both maxima are correct for what they measure. The lesson is the habit: name the maximum you quote, and compare it with the limit it is meant to test. The limit in this product is 100 ms per window, and no window in any run came close to it.</p>
 
     <h2>Reading the numbers</h2>
     <table class="table-scroll">
@@ -187,7 +187,7 @@ not yet attributed                         23,609 B   calculated difference</cod
       <li>Open <code>out\kpi_silence.md</code>. Find these lines and check them against the table above:
         <ul>
           <li><code>product.internal_heap_min_B</code>: lowest free internal RAM (207,707)</li>
-          <li><code>product.psram_heap_min_B</code>: lowest free external RAM (8,331,368)</li>
+          <li><code>product.psram_heap_min_B</code>: lowest free external RAM (8,331,368 in the flash-weights capture set; 7,961,324 in the production soak)</li>
           <li><code>task.inference.stack_used_max_B</code>: stack used at most (2,440)</li>
           <li><code>task.i2s_capture.stack_used_max_B</code>: stack used at most (2,172)</li>
           <li><code>ml.inference_ms.max</code>: the maximum over every per-window line (34.23 ms)</li>
@@ -212,7 +212,7 @@ not yet attributed                         23,609 B   calculated difference</cod
     <h2>Summary</h2>
     <table class="table-scroll">
       <tr><th>Question</th><th>Answer for this device</th><th>Basis</th></tr>
-      <tr><td>How much internal RAM is left at the worst moment?</td><td>About 207.5 KB free, so at least 93.9 KB was in use</td><td>Measured, lower bound</td></tr>
+      <tr><td>How much internal RAM is left at the worst moment?</td><td>Flash-weights capture set: about 207.5 KB free, so at least 93.9 KB was in use. Production soak: about 275 KB free, after the queue moved to PSRAM</td><td>Measured, lower bound</td></tr>
       <tr><td>Which task is closest to its limit?</td><td>The capture task, at 53% of its stack</td><td>Measured (KPI build)</td></tr>
       <tr><td>Is external RAM under pressure?</td><td>No. About 8.3 MB free at the lowest</td><td>Measured (KPI build)</td></tr>
       <tr><td>What is the largest single consumer?</td><td>The inference queue, about 31 KB, from its item size</td><td>Calculated</td></tr>

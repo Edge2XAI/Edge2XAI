@@ -113,7 +113,7 @@
 <rect x="648" y="110" width="118" height="150" rx="6" fill="#fafbfc" stroke="#d5dde6"/>
 <rect x="770" y="110" width="118" height="150" rx="6" fill="#fafbfc" stroke="#d5dde6"/>
 <rect x="774" y="114.0" width="110" height="43.3" rx="5" fill="#c4ebe7" stroke="#0b5e5b" stroke-width="0.8"/>
-<text x="829.0" y="132.7" text-anchor="middle" font-size="10.5" fill="#0b5e5b">arenas 40,960 B</text>
+<text x="829.0" y="132.7" text-anchor="middle" font-size="10.5" fill="#0b5e5b">arenas 24,576 B</text>
 <text x="829.0" y="145.7" text-anchor="middle" font-size="10.5" fill="#0b5e5b">reserved</text>
 <rect x="774" y="161.3" width="110" height="43.3" rx="5" fill="#c4ebe7" stroke="#0b5e5b" stroke-width="0.8"/>
 <text x="829.0" y="180.0" text-anchor="middle" font-size="10.5" fill="#0b5e5b">int8 inputs 3,900</text>
@@ -191,7 +191,7 @@
 <text x="516.0" y="611" font-size="11" fill="#4a4a4a">into every build today (test</text>
 <text x="516.0" y="626" font-size="11" fill="#4a4a4a">only)</text>
 <rect x="750.0" y="574" width="232.0" height="84" rx="8" fill="#fbe3b0" stroke="#7a4a00" stroke-width="0.8"/>
-<text x="760.0" y="596" font-size="11" fill="#7a4a00">PSRAM 8 MB present; static use</text>
+<text x="760.0" y="596" font-size="11" fill="#7a4a00">PSRAM 8 MB: weights and queue buffers</text>
 <text x="760.0" y="611" font-size="11" fill="#7a4a00">0 B; run-time use not</text>
 <text x="760.0" y="626" font-size="11" fill="#7a4a00">separated (see lesson 4)</text>
 <rect x="18" y="681" width="16" height="12" rx="3" fill="#cfe3f7" stroke="#1d4f7c"/>
@@ -223,7 +223,7 @@
       <tr><td>Flash (embedded or external NOR)</td><td>Program code, constants, models, stored settings</td><td>The build, updated by the bootloader</td><td>Partition layout, update method, size of each partition</td></tr>
       <tr><td>External RAM (PSRAM, SDRAM, DDR)</td><td>Large buffers that tolerate slower access</td><td>Mostly the run</td><td>Access speed, bus width, and whether the cost is per access or per burst</td></tr>
     </table>
-    <p>On the ESP32-S3 used in this example, the relevant pools are internal SRAM, a flash chip read through the instruction cache, and an external 8 MB PSRAM. The chip has no TCM in the Cortex-M sense, and the device has no DDR. The exact split of internal SRAM between caches and the CPU is in the chip's technical reference manual, so check it before trusting any total. This lesson uses the amounts the build reports, not the chip's nominal total.</p>
+    <p>On the ESP32-S3 used in this example, the relevant pools are internal SRAM, a flash chip read through the instruction cache, and an external 8 MB PSRAM. In the production build the stage-1 and stage-2 weights are copied to PSRAM at boot, so inference reads them from PSRAM, not flash. The chip has no TCM in the Cortex-M sense, and the device has no DDR. The exact split of internal SRAM between caches and the CPU is in the chip's technical reference manual, so check it before trusting any total. This lesson uses the amounts the build reports, not the chip's nominal total.</p>
 
     <h2>Step 2: list every consumer, including the ones nobody ships</h2>
     <p>The inventory is a list of who needs memory, in which pool, and how much. For a product with both hats, the list has two halves. The RTOS half is familiar. The ML half is where most surprises hide. A third group is easy to forget: <strong>debug, test and tooling code</strong>, which often ends up in the image by accident.</p>
@@ -238,9 +238,9 @@
       <tr><td>Application code and constants</td><td>RTOS</td><td>Flash</td><td>About 0.4 MB, excluding models and test audio</td><td>Measured (linker map)</td></tr>
       <tr><td>Task stacks</td><td>RTOS</td><td>Internal RAM, from the heap</td><td>20,480 B reserved for three tasks</td><td>Measured (source configuration)</td></tr>
       <tr><td>Queues and frame buffers</td><td>RTOS</td><td>Internal RAM</td><td>Part of the heap, not separated in this build</td><td>Not separated</td></tr>
-      <tr><td>Stage 1 model weights</td><td>ML</td><td>Flash</td><td>257,296 B</td><td>Measured (linker map)</td></tr>
-      <tr><td>Stage 2 model weights</td><td>ML</td><td>Flash</td><td>65,632 B</td><td>Measured (linker map)</td></tr>
-      <tr><td>Tensor arenas (model working memory)</td><td>ML</td><td>Internal RAM</td><td>40,960 B reserved (32,768 + 8,192)</td><td>Measured (configuration)</td></tr>
+      <tr><td>Stage 1 model weights</td><td>ML</td><td>Flash (image), PSRAM (copy at boot)</td><td>257,296 B</td><td>Measured (linker map)</td></tr>
+      <tr><td>Stage 2 model weights</td><td>ML</td><td>Flash (image), PSRAM (copy at boot)</td><td>65,632 B</td><td>Measured (linker map)</td></tr>
+      <tr><td>Tensor arenas (model working memory)</td><td>ML</td><td>Internal RAM</td><td>24,576 B reserved (16,384 + 8,192)</td><td>Measured (configuration)</td></tr>
       <tr><td>Feature window (model input)</td><td>ML</td><td>Internal RAM</td><td>1,950 values per window</td><td>Calculated from the input shape</td></tr>
       <tr><td>Speech clips for replay testing</td><td>Test only</td><td>Flash</td><td>378,880 B, about 34% of the image</td><td>Measured (linker map)</td></tr>
       <tr><td>Parity vectors and stress harness</td><td>Test only</td><td>Flash</td><td>Only in the parity builds; not in the product build</td><td>Not measured in this lesson</td></tr>
@@ -267,15 +267,15 @@
       <li><strong>Feature task, again.</strong> When a window is complete, it copies the window into its own float tensor on the heap: another 7,800 bytes.</li>
       <li><strong>The queue.</strong> The window is passed to the inference task <em>by value</em>. Each queue item carries a full float copy, 7,832 bytes, and the queue holds four items: 31,328 bytes on the heap.</li>
       <li><strong>Inference task.</strong> Converts the window to int8 into a static copy, 1,950 bytes. A second static copy, 1,950 bytes, is kept for the stage 2 model.</li>
-      <li><strong>The model.</strong> Runs inside its arena, which is reserved at 32,768 bytes for stage 1 and uses 3,904 bytes at boot on the current product image.</li>
+      <li><strong>The model.</strong> Runs inside its arena, which is reserved at 16,384 bytes for stage 1 and uses 3,904 bytes at boot on the current product image.</li>
     </ol>
     <p>So at worst the same 1,950-value window exists as floats in three places at the same time. Whether that is necessary is a design question for the team, not a defect. The copies buy simple ownership and buffering when inference is slower than capture. The trade is memory. The architect's job is to know the trade is being made, and to pick the queue depth and the copies on purpose.</p>
 
     <table class="table-scroll">
       <tr><th>ML item</th><th>Pool</th><th>Size</th><th>Basis</th></tr>
-      <tr><td>Stage 1 weights</td><td>Flash</td><td>257,296 B</td><td>Measured (linker map)</td></tr>
-      <tr><td>Stage 2 weights</td><td>Flash</td><td>65,632 B</td><td>Measured (linker map)</td></tr>
-      <tr><td>Tensor arenas, reserved</td><td>Static SRAM</td><td>40,960 B</td><td>Configured</td></tr>
+      <tr><td>Stage 1 weights</td><td>Flash (image), PSRAM (copy at boot)</td><td>257,296 B</td><td>Measured (linker map)</td></tr>
+      <tr><td>Stage 2 weights</td><td>Flash (image), PSRAM (copy at boot)</td><td>65,632 B</td><td>Measured (linker map)</td></tr>
+      <tr><td>Tensor arenas, reserved</td><td>Static SRAM</td><td>24,576 B</td><td>Configured</td></tr>
       <tr><td>Tensor arenas, used at boot</td><td>Static SRAM</td><td>3,904 + 2,940 B</td><td>Measured (boot log, current product image)</td></tr>
       <tr><td>Rolling MFCC and delta buffers</td><td>Static SRAM</td><td>7,800 B</td><td>Calculated*</td></tr>
       <tr><td>Int8 input copies (stage 1 and 2)</td><td>Static SRAM</td><td>3,900 B</td><td>Calculated*</td></tr>
@@ -303,9 +303,9 @@
       <tr><td>Largest input the model can see</td><td>Input buffer and first-layer scratch are sized for the maximum, not the average</td><td>The window is always 1,950 values, so the worst case is the typical case here. A variable-length input would change this</td></tr>
       <tr><td>Two heavy stages in the same second</td><td>Compute and stack depth add up in time, not in memory</td><td>Stage 1 and stage 2 together use about 44% of one core in the worst second measured in the captures</td></tr>
       <tr><td>Queue full</td><td>Items are dropped, and the drop must be counted rather than blocked on</td><td>The inference queue holds 4 windows; a full queue drops the newest and counts it</td></tr>
-      <tr><td>Arena too small</td><td>Model initialisation fails at boot, not during a run</td><td>The arena is sized by configuration; a too-small arena is a boot error, which is the safest failure to have</td></tr>
+      <tr><td>Arena too small</td><td>Model initialisation fails at boot, not during a run</td><td>The firmware halts with a FATAL message and does not start capture. An earlier version kept capturing with no inference; that was found by test and fixed (RCA-032)</td></tr>
       <tr><td>Heap peak at start-up</td><td>Every allocation made at start-up stacks on top of the others before the first sample</td><td>Measured per region in the KPI captures; the lowest free value in the captures is about 207 KB of internal RAM</td></tr>
-      <tr><td>Model grows after the freeze</td><td>Flash and arena must grow together, and the old image may no longer link</td><td>See the scalability table below</td></tr>
+      <tr><td>Model grows after the freeze</td><td>Flash image, PSRAM copy and arena must grow together, and the old image may no longer link</td><td>See the scalability table below</td></tr>
       <tr><td>Flash partition full</td><td>The image does not link: failure at build time</td><td>The application partition is 2 MB, and the image is about 52% of it</td></tr>
       <tr><td>Firmware update with a single app slot</td><td>An update overwrites the only application; a failed update leaves no fallback</td><td>The partition table has one factory application and no second slot</td></tr>
     </table>
@@ -318,7 +318,7 @@
     <p>Most teams plan for the product they have. Architects plan for the changes that will come. For an embedded ML product, the changes fall into a small set of types, and each type moves a different pool. The table below uses the current build as the baseline and shows what each change costs. Every figure is calculated from the model or the build, not measured.</p>
     <table class="table-scroll">
       <tr><th>Scenario</th><th>Flash</th><th>Internal RAM</th><th>Compute per inference</th><th>What else it costs</th></tr>
-      <tr><td><strong>Baseline</strong> (current build)</td><td>Image 1,100,416 B; stage 1 weights 257,296 B</td><td>Arena 40,960 B reserved; activation floor 2,091 B</td><td>251,264 MACs; 32.8 ms measured median</td><td>Data and tuning for 13 classes</td></tr>
+      <tr><td><strong>Baseline</strong> (current build)</td><td>Image 1,103,792 B; stage 1 weights 257,296 B (PSRAM copy)</td><td>Arenas 24,576 B reserved; activation floor 2,091 B</td><td>251,264 MACs; 11.3 ms measured median (weights in PSRAM, ESP-NN on)</td><td>Data and tuning for 13 classes</td></tr>
       <tr><td><strong>+2 commands</strong> (stage 1, 15 classes)</td><td>+258 parameters, about +264 B</td><td>Negligible</td><td>+256 MACs (0.1%)</td><td>Recordings and acceptance for two commands; two more router entries; two more event names</td></tr>
       <tr><td><strong>Dense 256 hidden</strong> (stage 1)</td><td>Stage 1 weights about 515 KB; image about 1,357,699 B, 65% of the partition</td><td>Activation floor 2,219 B (+128 B); arena still fits the reserved 32 KB</td><td>502,528 MACs; about 66 ms at the measured rate (scenario)</td><td>Above the proposed 50 ms budget; needs a relaxed budget or a board measurement first</td></tr>
       <tr><td><strong>Float32 models</strong> (same architecture, no quantization)</td><td>Stage 1 about 1.0 MB, stage 2 about 0.25 MB; image about 2.03 MB, 97% of the partition</td><td>Activations four times larger; arena must be re-sized</td><td>Not measured; the integer kernels currently used would not apply</td><td>Almost no headroom left in flash; the test audio alone would push it over</td></tr>
@@ -327,7 +327,7 @@
       <tr><td><strong>Add a second app slot for updates</strong></td><td>Two 2 MB slots = 4 MB; the 16 MB chip has about 12 MB spare</td><td>None</td><td>None</td><td>The partition table changes and the bootloader must support it; this is a product decision</td></tr>
       <tr><td><strong>Add one stage 2 class</strong></td><td>+33 parameters, about +34 B</td><td>Negligible</td><td>+32 MACs</td><td>Only runs after stage 1 predicts the set family</td></tr>
       <tr><td><strong>Compiler optimisation level</strong> (debug, size, or speed)</td><td>Changes the code size; not measured in this build</td><td>Changes stack use slightly</td><td>Changes speed; not measured</td><td>Measure the same captures at each level before choosing</td></tr>
-      <tr><td><strong>Turn ESP-NN kernels off</strong></td><td>Changes the code size; not measured</td><td>None known</td><td>Changes inference time; not measured</td><td>Confirm which kernels run before trusting any speed figure</td></tr>
+      <tr><td><strong>Turn ESP-NN kernels off</strong></td><td>Saves 3.5 KB of flash (measured)</td><td>None known</td><td>Flash weights: 19.4 ms without, 32.9 ms with. PSRAM weights: 16.9 ms without, 11.6 ms with (measured)</td><td>Confirm which kernels run before trusting any speed figure</td></tr>
       <tr><td><strong>Add Wi-Fi or Bluetooth to the product</strong></td><td>Library code is not linked today; enabling it adds flash; amount not measured</td><td>Stacks and buffers for the stack, not measured</td><td>Radio interrupts share the cores</td><td>Priorities and stacks must be re-planned; the PHY and NVS partitions become used</td></tr>
     </table>
 

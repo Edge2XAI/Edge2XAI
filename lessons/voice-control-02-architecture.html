@@ -185,7 +185,7 @@
       <tr><td>Frame period</td><td>20 ms</td><td>Source constant, <code>AUDIO_PIPELINE_FRAME_MS</code></td></tr>
       <tr><td>Window</td><td>50 frames, one second of audio</td><td>Source constant, <code>FEATURE_BUFFER_FRAMES</code></td></tr>
       <tr><td>Decision cadence</td><td>Every 5 frames, 100 ms</td><td>Source constant, <code>FEATURE_INFER_STRIDE_FRAMES</code></td></tr>
-      <tr><td>Median inference time</td><td>32.8 ms, about a third of the cadence</td><td>Measured in the KPI captures</td></tr>
+      <tr><td>Median inference time</td><td>11.3 ms in production (weights in PSRAM), about a ninth of the cadence. With weights in flash it was 32.8 ms, about a third</td><td>Measured: production silence capture and 30-minute soak</td></tr>
     </table>
 
     <h3>The event path</h3>
