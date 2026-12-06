@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Where Your ESP32-S3 Model Lives — Embedded ML Lessons — Edge2XAI</title>
+<meta name="description" content="Where to place model weights on an ESP32-S3: flash, PSRAM or internal SRAM. A design pattern with measured results, including an ESP-NN kernel that was slower until the weights moved.">
+<meta name="theme-color" content="#06152B">
+<meta name="color-scheme" content="light">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../css/site.css?v=36">
+<link rel="stylesheet" href="../css/lessons.css?v=1">
+<link rel="canonical" href="https://edge2xai.com/lessons/esp32s3-memory-placement.html">
+<link rel="icon" type="image/png" sizes="32x32" href="../images/brand/favicon-32.png">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<link rel="icon" type="image/png" href="../favicon.png">
+<link rel="shortcut icon" href="../favicon.ico">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Edge2XAI">
+<meta property="og:title" content="Where Your ESP32-S3 Model Lives — Embedded ML Lessons">
+<meta property="og:description" content="Why a more precise number can cost an embedded processor time, not just memory. A measured lesson from a real voice-command model on an ESP32-S3.">
+<meta property="og:url" content="https://edge2xai.com/lessons/esp32s3-memory-placement.html">
+<meta property="og:image" content="https://edge2xai.com/images/og-edge2xai.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Where Your ESP32-S3 Model Lives — Embedded ML Lessons">
+<meta name="twitter:description" content="Why a more precise number can cost an embedded processor time, not just memory.">
+<meta name="twitter:image" content="https://edge2xai.com/images/og-edge2xai.jpg">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Article","headline":"Where Your ESP32-S3 Model Lives","description":"Where to place model weights on an ESP32-S3: flash, PSRAM or internal SRAM. A design pattern with measured results.","author":{"@type":"Person","name":"Satheesh Gannoju"},"publisher":{"@type":"Organization","name":"Edge2XAI","url":"https://edge2xai.com/"},"mainEntityOfPage":"https://edge2xai.com/lessons/weights-activations-memory.html","dateModified":"2026-11-25"}</script>
+<script>document.documentElement.classList.add('js')</script>
+</head>
+<body>
+<a class="skip-link" href="#main-content">Skip to main content</a>
+<header class="site">
+  <div class="wrap nav-row">
+    <a href="../index.html" class="wordmark brand-logo" aria-label="Edge2XAI home"><picture><source media="(max-width:520px)" srcset="../images/brand/neon/e2x-neon-header-symbol.png"><img class="brand-logo-img" src="../images/brand/neon/e2x-neon-header.png" alt="Edge2XAI" width="192" height="56"></picture></a>
+    <nav class="primary" id="primary-nav" aria-label="Primary navigation">
+      <a href="../books.html">Knowledge</a>
+      <a href="../practice.html">Learning</a>
+      <a href="index.html" aria-current="page">Lessons</a>
+      <a href="../edgeverse.html">EdgeVerse</a>
+      <a href="../advisory.html">Advisory</a>
+      <a href="../about.html">About</a>
+    </nav>
+    <a class="btn btn-primary" href="../contact.html">Connect</a>
+    <button class="nav-toggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="primary-nav"><span></span><span></span><span></span></button>
+  </div>
+</header>
+
+<main id="main-content">
+
+  <section class="lesson-hero">
+    <div class="wrap lesson-hero-grid">
+      <div class="lesson-copy">
+        <p class="breadcrumb"><a href="../index.html">Home</a> / <a href="index.html">Embedded ML Lessons</a> / Pattern</p>
+        <p class="eyebrow">Embedded ML Lessons · Design pattern</p>
+        <h1>Your ESP32-S3 model is slower than it should be. <em>Check where the weights live.</em></h1>
+        <p class="lead">A faster kernel made our model slower. The kernel was not the problem. Two conditions in its fast path were not met, and the weights were read from the slowest memory on the board. This article gives the pattern we reuse, with the measurements behind it and the limits of what we measured.</p>
+        <p class="lesson-meta">About 15 minutes · Embedded engineers who write C for ESP32-class devices · Measured values are marked as measured; calculated and scenario values are marked as such</p>
+      </div>
+      <div class="lesson-hero-visual">
+        <img src="../images/pattern-audio.jpg" alt="Audio and speech: a voice-interface wearable with a sound-wave graphic">
+      </div>
+    </div>
+  </section>
+
+  <article class="lesson-body">
+
+    <div class="lesson-callout"><strong>What this article is.</strong>
+      <ul>
+        <li>A design pattern for placing model weights and buffers on an ESP32-S3: internal SRAM, external PSRAM and flash.</li>
+        <li>Measured numbers from a voice-command model on the ESP32-S3 Korvo-2 board, with the limits stated.</li>
+        <li>A check you can work by hand on your own model before you change any code. Background on weights and activations is in <a href="weights-activations-memory.html">Lesson 1</a>.</li>
+      </ul>
+    </div>
+
+    <h2>What you will learn</h2>
+    <ul>
+      <li>Why a faster compute kernel can be slower in practice, and how to find out which condition sends it down the slow path.</li>
+      <li>How to tell whether a layer is limited by compute or by memory, by moving only the data.</li>
+      <li>Which data belongs in external RAM, and which must stay in internal SRAM.</li>
+      <li>How to prove a memory-placement change is safe, and how to test the failure path on purpose.</li>
+    </ul>
+
+    <h2>1. Three memories, three speeds</h2>
+    <p>On this board the weights are read on every inference, and the activations are written and read inside the arena. The memories are not equal, so the question is which data lives where.</p>
+    <div class="table-scroll"><table>
+      <tr><th>Memory</th><th>What it holds in our build</th><th>Speed for a 250 KB read-every-call buffer (measured)</th></tr>
+      <tr><td><strong>Internal SRAM</strong></td><td>Arenas, stacks, DMA buffers, kernel state</td><td>Fastest. Too small for the weights alongside everything else</td></tr>
+      <tr><td><strong>External PSRAM</strong></td><td>Model weights copied at boot, queue buffers, audio pool</td><td>About 3 to 4 times faster than flash for the same reads</td></tr>
+      <tr><td><strong>Flash</strong></td><td>Program code, the model image, settings</td><td>Slowest for read-every-call data, because each read goes through a small cache over a serial bus</td></tr>
+    </table></div>
+
+    <h2>2. Question one: does the fast path apply to my data?</h2>
+    <p>Optimised kernels often have a fast path with conditions. On the ESP32-S3 kernel we used for fully connected layers, the fast path is taken only when all of these hold:</p>
+    <div class="table-scroll"><table>
+      <tr><th>Condition</th><th>Why it matters</th></tr>
+      <tr><td>Filter (weight) offset is zero</td><td>A non-zero offset needs a correction term</td></tr>
+      <tr><td>Row length is at least 16</td><td>Shorter rows use the scalar path</td></tr>
+      <tr><td>Input pointer is 16-byte aligned</td><td>An unaligned input falls back to a different routine</td></tr>
+    </table></div>
+    <p>Our input zero point was −13, so the input offset was 13. The kernel then re-summed every weight row on every call before doing the multiply-accumulates. In the layer benchmark, the same call took <strong>32.7 ms</strong> with the production offset and <strong>16.3 ms</strong> with the offset set to zero (measured). The difference, about <strong>16.5 ms</strong>, was the extra pass. The result was bit-identical to the reference kernel.</p>
+    <div class="lesson-callout warn"><strong>Check your own kernel.</strong> Read the conditions in the kernel source for your chip and your library version. A correct result is not evidence that the fast path ran. Measure it.</div>
+
+    <h2>3. Question two: is compute or memory the limit?</h2>
+    <p>Move only the data and keep the code the same. The same 32-channel layer, with the same kernel and the same input:</p>
+    <div class="table-scroll"><table>
+      <tr><th>Weights located in</th><th>Input offset 0</th><th>Input offset 13 (production)</th></tr>
+      <tr><td>Flash</td><td class="num">4.0 ms</td><td class="num">8.1 ms</td></tr>
+      <tr><td>PSRAM</td><td class="num">1.1 ms</td><td class="num">2.8 ms</td></tr>
+      <tr><td>Internal SRAM (32 channels only)</td><td class="num">0.11 ms</td><td class="num">1.15 ms</td></tr>
+    </table></div>
+    <p>These are measured. With the weights in internal SRAM, the arithmetic runs at about 0.4 cycles per multiply-accumulate (calculated from the measured cycle counts). That is close to the speed the kernel is built for. When the weights come from flash, the same arithmetic waits for data. The compute is not the limit; the memory path is.</p>
+
+    <h2>4. Question three: where should data read on every call live?</h2>
+    <p>Our pattern: copy the model bytes into PSRAM once at boot, and let the interpreter read them from there. The graph, the arithmetic and the arena do not change, so no retraining is needed.</p>
+    <div class="table-scroll"><table>
+      <tr><th>Whole stage-1 pipeline, silence capture</th><th>Stage 1 per window (median)</th><th>Inference CPU share</th></tr>
+      <tr><td>Weights in flash, ESP-NN on</td><td class="num">32.9 ms (measured)</td><td class="num">20.4% (measured)</td></tr>
+      <tr><td>Weights in PSRAM, ESP-NN on</td><td class="num">11.3 ms (measured)</td><td class="num">8.7% (measured)</td></tr>
+    </table></div>
+    <p>The cost is 257,296 bytes of PSRAM (calculated from the model file size). On an 8 MB part that is about 3% of the external RAM. Flash is unchanged, because the copy is made from the image.</p>
+
+    <h2>5. Question four: what must stay in internal SRAM?</h2>
+    <p>Moving everything out is a mistake. Keep these in internal SRAM:</p>
+    <ul>
+      <li><strong>DMA buffers and descriptors.</strong> The peripheral needs them, and they cannot sit in external RAM.</li>
+      <li><strong>Task stacks.</strong> Keep them internal and size them from measured high-water marks.</li>
+      <li><strong>The hot arena.</strong> Our stage-1 arena was reserved at 32 KB and is now 16 KB. It uses 3,904 bytes at boot (measured), so the reservation is about four times the use.</li>
+    </ul>
+    <p>Move the things that are large, read rarely or in bulk, or only passed between tasks: weights, feature frames, and the queue buffers. Our inference queue carried 7.8 KB copies of each window. It now passes pointers into a six-slot PSRAM pool (calculated: about 47 KB moved out of internal SRAM, together with about 16 KB of arena reduction).</p>
+
+    <h2>6. Question five: how do you prove the change is safe?</h2>
+    <p>Run the same reference test vectors on the new layout and compare every output. After moving the weights and the queue, our device reproduced the reference on 14 of 14 runs (measured), with no input mismatches and no errors. Any difference in a score would be a finding; none appeared.</p>
+    <p>The ESP-NN result also reversed when the weights moved. With flash weights, ESP-NN on was slower (32.9 ms against 19.4 ms with the reference kernel). With PSRAM weights, ESP-NN on was faster (11.6 ms against 16.9 ms, both measured on silence). The kernel was never the problem; the memory path decided which kernel won. Measure both kernels after any placement change.</p>
+
+    <h2>7. Question six: what happens when it fails?</h2>
+    <p>We tested the failure path on purpose, and it exposed a real defect. With the arena set below the model's need, the model initialisation failed and logged an error. The rest of the firmware kept capturing and processing audio, but no inference ran. Windows were dropped with no clear fault.</p>
+    <p>The fix has two parts. Initialisation failure stops the device before any capture starts, with a message that repeats. A run of consecutive dropped windows sets a fault flag. We tested the drop path by stalling the consumer for six seconds: the fault was raised after 20 consecutive drops, and processing resumed afterwards.</p>
+    <div class="lesson-callout warn"><strong>A counter can hide the fault it should report.</strong> Our first version reset the consecutive-drop count before every send attempt, so the count never reached 20. The stall test caught it. Test the path that is supposed to report the fault, not only the path that works.</div>
+
+    <h2>8. Lab: check your own model by hand</h2>
+    <p>No board is needed. Use your model's numbers.</p>
+    <ol>
+      <li>Count the bytes of the weights that are read on every call. For our stage-1 layer: 1,950 inputs times 128 outputs, one byte each, is 249,600 bytes.</li>
+      <li>Read the input zero point and the weight zero point from the model. If the input zero point is not zero, the input offset is not zero, so check the fast-path table in question two.</li>
+      <li>Decide the placement. If the weights are larger than your free internal SRAM, they go in PSRAM if you have it, and in flash if not.</li>
+      <li>Estimate the time from your measured bandwidth. Our flash path implied about 15 MB/s (calculated from the 16.3 ms layer time). At that rate 249,600 bytes take about 16 ms per call, which matches the measured layer time. This is a scenario for your board, not a measurement of it.</li>
+      <li>Compare your estimate with a measurement before you trust it.</li>
+    </ol>
+
+    <h2>What this does not answer</h2>
+    <ul>
+      <li><strong>One board and one model.</strong> The bandwidth and the speeds are for the ESP32-S3 Korvo-2 and this model. Other boards need their own measurements.</li>
+      <li><strong>PSRAM must be present.</strong> The pattern assumes an external RAM part. Without one, the flash layout is the fallback, at about three times the per-window time.</li>
+      <li><strong>Speech timing is not in this article.</strong> The timing figures are from silence captures. Speech runs are a separate step.</li>
+      <li><strong>Upstream kernel gaps.</strong> Reports against the ESP-NN project describe a related input-offset gap on another chip, and an open S3 issue about the fully connected path. We read them; we did not verify a fix.</li>
+    </ul>
+
+    <h2>Summary</h2>
+    <div class="table-scroll"><table>
+      <tr><th>Question</th><th>Pattern</th><th>Evidence</th></tr>
+      <tr><td>Does the fast path apply?</td><td>Check its conditions for your data, then measure it</td><td>Offset 13 vs 0: 32.7 ms vs 16.3 ms (measured)</td></tr>
+      <tr><td>Compute or memory?</td><td>Move only the data and compare</td><td>Flash 8.1 ms, PSRAM 2.8 ms, internal 1.15 ms (measured)</td></tr>
+      <tr><td>Where do weights live?</td><td>Copy to PSRAM once at boot</td><td>32.9 ms to 11.3 ms per window (measured)</td></tr>
+      <tr><td>What stays internal?</td><td>DMA, stacks, hot arena</td><td>Arena 16 KB, 3,904 B used (measured)</td></tr>
+      <tr><td>Is the change safe?</td><td>Reference test vectors on every layout</td><td>14 of 14 identical (measured)</td></tr>
+      <tr><td>What happens on failure?</td><td>Fatal init, fault flag, test the fault path</td><td>Stall raised the fault after 20 drops (measured)</td></tr>
+    </table></div>
+
+    <h2>Takeaway</h2>
+    <p>When a fast kernel is slow, do not start by tuning the kernel. Check whether its fast path ran, then move the data to see whether the memory path is the limit. On this board, the weights in external RAM made the difference, and the same kernel went from slower to faster. Make placement a measured decision, and test the failure path as carefully as the normal one.</p>
+
+    <div class="lesson-next">
+      <h2>Keep going</h2>
+      <p>Related lessons: <a href="weights-activations-memory.html">Weights, Activations and Memory</a>, <a href="voice-control-03-memory-inventory.html">Memory inventory</a>, and <a href="voice-control-05-design-decisions.html">Design decisions</a>.</p>
+      <p><a href="index.html" class="text-link">&larr; All Embedded ML Lessons</a></p>
+    </div>
+  </article>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="footer-grid">
+      <div>
+        <h2 class="footer-heading">Edge2XAI</h2>
+        <p>Embedded Systems and EdgeAI knowledge, learning, mentorship, academic engagement, and selective technical advisory.</p>
+      </div>
+      <div>
+        <h2 class="footer-heading">Knowledge</h2>
+        <ul>
+          <li><a href="../books.html#publications">Books &amp; Handbooks</a></li>
+          <li><a href="../books.html#audio-package">Packaged Learning</a></li>
+          <li><a href="../books.html#knowledge-base">Engineering Knowledge</a></li>
+          <li><a href="../books.html#guided-learning">Guided Learning</a></li>
+          <li><a href="../training.html">Mentorship</a></li>
+          <li><a href="index.html">Embedded ML Lessons</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2 class="footer-heading">Connect</h2>
+        <ul>
+          <li><a href="mailto:info@edge2xai.com">info@edge2xai.com</a></li>
+          <li><a href="https://www.linkedin.com/in/satheesh-g-40199719/" target="_blank" rel="noopener">LinkedIn</a></li>
+          <li><a href="https://github.com/Edge2XAI/Edge2XAI" target="_blank" rel="noopener">GitHub</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>&copy; 2026 Edge2XAI. All rights reserved.</span>
+      <span>Bridging Embedded Systems and Edge Intelligence</span>
+    </div>
+  </div>
+</footer>
+<script src="../js/menu.js?v=19" defer></script>
+<!-- Cloudflare Web Analytics -->
+<script type="module"
+  src="https://static.cloudflareinsights.com/beacon.min.js"
+  data-cf-beacon='{"token": "7b2b51a27f26406d84b88e5083e38ab2"}'>
+</script>
+<!-- End Cloudflare Web Analytics -->
+</body>
+</html>
