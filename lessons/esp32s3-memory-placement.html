@@ -102,18 +102,19 @@
       <tr><td>Row length is at least 16</td><td>Shorter rows use the scalar path</td></tr>
       <tr><td>Input pointer is 16-byte aligned</td><td>An unaligned input falls back to a different routine</td></tr>
     </table></div>
-    <p>Our input zero point was −13, so the input offset was 13. The kernel then re-summed every weight row on every call before doing the multiply-accumulates. In the layer benchmark, the same call took <strong>32.7 ms</strong> with the production offset and <strong>16.3 ms</strong> with the offset set to zero (measured). The difference, about <strong>16.5 ms</strong>, was the extra pass. The result was bit-identical to the reference kernel.</p>
+    <p>Our input zero point was −13, so the input offset was 13. The kernel then re-summed every weight row on every call before doing the multiply-accumulates. In the layer benchmark, the production call took <strong>32.7 ms</strong> (measured), and its output matched the reference kernel on all 128 outputs (measured).</p>
+    <p>That repeated pass is one more optimisation to consider: a zero input offset would remove it. We have not tested that configuration as a deployable model, so this article does not claim a speed-up for it.</p>
     <div class="lesson-callout warn"><strong>Check your own kernel.</strong> Read the conditions in the kernel source for your chip and your library version. A correct result is not evidence that the fast path ran. Measure it.</div>
 
     <h2>3. Question two: is compute or memory the limit?</h2>
     <p>Move only the data and keep the code the same. The same 32-channel layer, with the same kernel and the same input:</p>
     <div class="table-scroll"><table>
-      <tr><th>Weights located in</th><th>Input offset 0</th><th>Input offset 13 (production)</th></tr>
-      <tr><td>Flash</td><td class="num">4.0 ms</td><td class="num">8.1 ms</td></tr>
-      <tr><td>PSRAM</td><td class="num">1.1 ms</td><td class="num">2.8 ms</td></tr>
-      <tr><td>Internal SRAM (32 channels only)</td><td class="num">0.11 ms</td><td class="num">1.15 ms</td></tr>
+      <tr><th>Weights located in</th><th>Input offset 13 (production)</th></tr>
+      <tr><td>Flash</td><td class="num">8.1 ms</td></tr>
+      <tr><td>PSRAM</td><td class="num">2.8 ms</td></tr>
+      <tr><td>Internal SRAM</td><td class="num">1.15 ms</td></tr>
     </table></div>
-    <p>These are measured. With the weights in internal SRAM, the arithmetic runs at about 0.4 cycles per multiply-accumulate (calculated from the measured cycle counts). That is close to the speed the kernel is built for. When the weights come from flash, the same arithmetic waits for data. The compute is not the limit; the memory path is.</p>
+    <p>These are measured, with the production input offset. With the weights in internal SRAM the layer took 1.15 ms, about 4.4 cycles per multiply-accumulate (calculated from the measured cycle count). With the weights in flash it took 8.1 ms, about seven times longer for the same arithmetic. The memory path is a large part of the time.</p>
 
     <h2>4. Question three: where should data read on every call live?</h2>
     <p>Our pattern: copy the model bytes into PSRAM once at boot, and let the interpreter read them from there. The graph, the arithmetic and the arena do not change, so no retraining is needed.</p>
@@ -148,13 +149,14 @@
       <li>Count the bytes of the weights that are read on every call. For our stage-1 layer: 1,950 inputs times 128 outputs, one byte each, is 249,600 bytes.</li>
       <li>Read the input zero point and the weight zero point from the model. If the input zero point is not zero, the input offset is not zero, so check the fast-path table in question two.</li>
       <li>Decide the placement. If the weights are larger than your free internal SRAM, they go in PSRAM if you have it, and in flash if not.</li>
-      <li>Estimate the time from your measured bandwidth. Our flash path implied about 15 MB/s (calculated from the 16.3 ms layer time). At that rate 249,600 bytes take about 16 ms per call, which matches the measured layer time. This is a scenario for your board, not a measurement of it.</li>
+      <li>Estimate the time from measured timing, not from a guess. Our layer took 32.7 ms with its weights in flash and the production offset (measured). Dividing the 249,600 weight bytes by that time gives about 7.6 MB/s. That is an upper bound on the flash path, because the time also includes the arithmetic and the offset pass. This is a scenario for your board, not a measurement of it.</li>
       <li>Compare your estimate with a measurement before you trust it.</li>
     </ol>
 
     <h2>What this does not answer</h2>
     <ul>
       <li><strong>One board and one model.</strong> The bandwidth and the speeds are for the ESP32-S3 Korvo-2 and this model. Other boards need their own measurements.</li>
+      <li><strong>Input offset 0 is not tested.</strong> Removing the per-call offset pass may be one more optimisation. It has not been measured as a deployable model, so no speed-up is claimed.</li>
       <li><strong>PSRAM must be present.</strong> The pattern assumes an external RAM part. Without one, the flash layout is the fallback, at about three times the per-window time.</li>
       <li><strong>Speech timing is not in this article.</strong> The timing figures are from silence captures. Speech runs are a separate step.</li>
       <li><strong>Upstream kernel gaps.</strong> Reports against the ESP-NN project describe a related input-offset gap on another chip, and an open S3 issue about the fully connected path. We read them; we did not verify a fix.</li>
@@ -163,7 +165,7 @@
     <h2>Summary</h2>
     <div class="table-scroll"><table>
       <tr><th>Question</th><th>Pattern</th><th>Evidence</th></tr>
-      <tr><td>Does the fast path apply?</td><td>Check its conditions for your data, then measure it</td><td>Offset 13 vs 0: 32.7 ms vs 16.3 ms (measured)</td></tr>
+      <tr><td>Does the fast path apply?</td><td>Check its conditions for your data, then measure it</td><td>Production offset 13: 32.7 ms (measured). Offset 0 is an untested optimisation</td></tr>
       <tr><td>Compute or memory?</td><td>Move only the data and compare</td><td>Flash 8.1 ms, PSRAM 2.8 ms, internal 1.15 ms (measured)</td></tr>
       <tr><td>Where do weights live?</td><td>Copy to PSRAM once at boot</td><td>32.9 ms to 11.3 ms per window (measured)</td></tr>
       <tr><td>What stays internal?</td><td>DMA, stacks, hot arena</td><td>Arena 16 KB, 3,904 B used (measured)</td></tr>
