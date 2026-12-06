@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Where Your ESP32-S3 Model Lives — Embedded ML Lessons — Edge2XAI</title>
+<title>Placing Data on an ESP32-S3: a measured design process — Embedded ML Lessons — Edge2XAI</title>
 <meta name="description" content="Where to place model weights on an ESP32-S3: flash, PSRAM or internal SRAM. A design pattern with measured results, including an ESP-NN kernel that was slower until the weights moved.">
 <meta name="theme-color" content="#06152B">
 <meta name="color-scheme" content="light">
@@ -19,17 +19,17 @@
 <link rel="shortcut icon" href="../favicon.ico">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="Edge2XAI">
-<meta property="og:title" content="Where Your ESP32-S3 Model Lives — Embedded ML Lessons">
+<meta property="og:title" content="Placing Data on an ESP32-S3: a measured design process — Embedded ML Lessons">
 <meta property="og:description" content="Why a more precise number can cost an embedded processor time, not just memory. A measured lesson from a real voice-command model on an ESP32-S3.">
 <meta property="og:url" content="https://edge2xai.com/lessons/esp32s3-memory-placement.html">
 <meta property="og:image" content="https://edge2xai.com/images/og-edge2xai.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Where Your ESP32-S3 Model Lives — Embedded ML Lessons">
+<meta name="twitter:title" content="Placing Data on an ESP32-S3: a measured design process — Embedded ML Lessons">
 <meta name="twitter:description" content="Why a more precise number can cost an embedded processor time, not just memory.">
 <meta name="twitter:image" content="https://edge2xai.com/images/og-edge2xai.jpg">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"Article","headline":"Where Your ESP32-S3 Model Lives","description":"Where to place model weights on an ESP32-S3: flash, PSRAM or internal SRAM. A design pattern with measured results.","author":{"@type":"Person","name":"Satheesh Gannoju"},"publisher":{"@type":"Organization","name":"Edge2XAI","url":"https://edge2xai.com/"},"mainEntityOfPage":"https://edge2xai.com/lessons/weights-activations-memory.html","dateModified":"2026-11-25"}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Article","headline":"Placing Data on an ESP32-S3: a measured design process","description":"Where to place model weights on an ESP32-S3: flash, PSRAM or internal SRAM. A design pattern with measured results.","author":{"@type":"Person","name":"Satheesh Gannoju"},"publisher":{"@type":"Organization","name":"Edge2XAI","url":"https://edge2xai.com/"},"mainEntityOfPage":"https://edge2xai.com/lessons/weights-activations-memory.html","dateModified":"2026-11-25"}</script>
 <script>document.documentElement.classList.add('js')</script>
 </head>
 <body>
@@ -57,12 +57,34 @@
       <div class="lesson-copy">
         <p class="breadcrumb"><a href="../index.html">Home</a> / <a href="index.html">Embedded ML Lessons</a> / Pattern</p>
         <p class="eyebrow">Embedded ML Lessons · Design pattern</p>
-        <h1>Your ESP32-S3 model is slower than it should be. <em>Check where the weights live.</em></h1>
-        <p class="lead">A faster kernel made our model slower. The kernel was not the problem. Two conditions in its fast path were not met, and the weights were read from the slowest memory on the board. This article gives the pattern we reuse, with the measurements behind it and the limits of what we measured.</p>
+        <h1>Placing Data on an ESP32-S3: <em>a measured design process.</em></h1>
+        <p class="lead">A faster kernel made our model slower. The kernel was not the problem. One condition in its fast path was not met, and the weights were read from the slowest memory on the board. This article gives the pattern we reuse, with the measurements behind it and the limits of what we measured.</p>
         <p class="lesson-meta">About 15 minutes · Embedded engineers who write C for ESP32-class devices · Measured values are marked as measured; calculated and scenario values are marked as such</p>
       </div>
       <div class="lesson-hero-visual">
-        <img src="../images/pattern-audio.jpg" alt="Audio and speech: a voice-interface wearable with a sound-wave graphic">
+        <svg viewBox="0 0 560 300" role="img" aria-label="Three memories on the ESP32-S3: internal SRAM, PSRAM and flash, with the data each one holds" style="width:100%;height:auto">
+  <rect x="20" y="30" width="160" height="230" rx="10" fill="#eef6f6" stroke="#0b5e5b" stroke-width="2"/>
+  <text x="100" y="62" text-anchor="middle" font-size="17" font-weight="600" fill="#0b5e5b">Internal SRAM</text>
+  <text x="100" y="86" text-anchor="middle" font-size="13" fill="#1f3550">fastest, small</text>
+  <text x="100" y="124" text-anchor="middle" font-size="13" fill="#1f3550">arena (16 KB)</text>
+  <text x="100" y="146" text-anchor="middle" font-size="13" fill="#1f3550">task stacks</text>
+  <text x="100" y="168" text-anchor="middle" font-size="13" fill="#1f3550">DMA buffers</text>
+  <rect x="200" y="30" width="160" height="230" rx="10" fill="#fff7e6" stroke="#7a4a00" stroke-width="2"/>
+  <text x="280" y="62" text-anchor="middle" font-size="17" font-weight="600" fill="#7a4a00">PSRAM</text>
+  <text x="280" y="86" text-anchor="middle" font-size="13" fill="#1f3550">external, 8 MB</text>
+  <text x="280" y="124" text-anchor="middle" font-size="13" fill="#1f3550">weight copy (257 KB)</text>
+  <text x="280" y="146" text-anchor="middle" font-size="13" fill="#1f3550">queue buffer pool</text>
+  <text x="280" y="168" text-anchor="middle" font-size="13" fill="#1f3550">audio frame pool</text>
+  <rect x="380" y="30" width="160" height="230" rx="10" fill="#f4f4f4" stroke="#4a5560" stroke-width="2"/>
+  <text x="460" y="62" text-anchor="middle" font-size="17" font-weight="600" fill="#4a5560">Flash</text>
+  <text x="460" y="86" text-anchor="middle" font-size="13" fill="#1f3550">program and model image</text>
+  <text x="460" y="124" text-anchor="middle" font-size="13" fill="#1f3550">read through a small cache</text>
+  <text x="460" y="146" text-anchor="middle" font-size="13" fill="#1f3550">slowest for per-call reads</text>
+  <line x1="380" y1="200" x2="360" y2="200" stroke="#0b5e5b" stroke-width="2" marker-end="url(#arr)"/>
+  <defs><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0b5e5b"/></marker></defs>
+  <text x="370" y="222" text-anchor="middle" font-size="11" fill="#1f3550">copy at boot</text>
+  <text x="280" y="284" text-anchor="middle" font-size="12" fill="#1f3550">Measured placement on the Korvo-2 board, production build</text>
+</svg>
       </div>
     </div>
   </section>
@@ -84,6 +106,31 @@
       <li>Which data belongs in external RAM, and which must stay in internal SRAM.</li>
       <li>How to prove a memory-placement change is safe, and how to test the failure path on purpose.</li>
     </ul>
+
+    <h2>The design process at a glance</h2>
+    <p>The sections below follow this order. The loop matters: each measurement can send you back to the placement step.</p>
+    <svg viewBox="0 0 600 230" role="img" aria-label="Design process: eight steps from memory inventory to failure tests, with a loop from measuring back to placement" style="width:100%;height:auto">
+      <defs><marker id="fa" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0b5e5b"/></marker></defs>
+      <g font-size="13" fill="#1f3550">
+        <rect x="10" y="10" width="130" height="50" rx="8" fill="#eef6f6" stroke="#0b5e5b"/><text x="75" y="31" text-anchor="middle">1 Map memory needs</text><text x="75" y="48" text-anchor="middle" font-size="11">what lives where</text>
+        <rect x="160" y="10" width="130" height="50" rx="8" fill="#eef6f6" stroke="#0b5e5b"/><text x="225" y="31" text-anchor="middle">2 Find per-call data</text><text x="225" y="48" text-anchor="middle" font-size="11">read every inference</text>
+        <rect x="310" y="10" width="130" height="50" rx="8" fill="#eef6f6" stroke="#0b5e5b"/><text x="375" y="31" text-anchor="middle">3 Check fast path</text><text x="375" y="48" text-anchor="middle" font-size="11">kernel conditions</text>
+        <rect x="460" y="10" width="130" height="50" rx="8" fill="#eef6f6" stroke="#0b5e5b"/><text x="525" y="31" text-anchor="middle">4 Choose placement</text><text x="525" y="48" text-anchor="middle" font-size="11">flash, PSRAM, SRAM</text>
+        <rect x="460" y="110" width="130" height="50" rx="8" fill="#eef6f6" stroke="#0b5e5b"/><text x="525" y="131" text-anchor="middle">5 Choose kernel</text><text x="525" y="148" text-anchor="middle" font-size="11">ESP-NN on or off</text>
+        <rect x="310" y="110" width="130" height="50" rx="8" fill="#fff7e6" stroke="#7a4a00"/><text x="375" y="131" text-anchor="middle">6 Measure each pair</text><text x="375" y="148" text-anchor="middle" font-size="11">same captures</text>
+        <rect x="160" y="110" width="130" height="50" rx="8" fill="#eef6f6" stroke="#0b5e5b"/><text x="225" y="131" text-anchor="middle">7 Parity on layout</text><text x="225" y="148" text-anchor="middle" font-size="11">reference vectors</text>
+        <rect x="10" y="110" width="130" height="50" rx="8" fill="#eef6f6" stroke="#0b5e5b"/><text x="75" y="131" text-anchor="middle">8 Test the failures</text><text x="75" y="148" text-anchor="middle" font-size="11">stall, bad init</text>
+      </g>
+      <line x1="140" y1="35" x2="158" y2="35" stroke="#0b5e5b" stroke-width="2" marker-end="url(#fa)"/>
+      <line x1="290" y1="35" x2="308" y2="35" stroke="#0b5e5b" stroke-width="2" marker-end="url(#fa)"/>
+      <line x1="440" y1="35" x2="458" y2="35" stroke="#0b5e5b" stroke-width="2" marker-end="url(#fa)"/>
+      <line x1="525" y1="60" x2="525" y2="108" stroke="#0b5e5b" stroke-width="2" marker-end="url(#fa)"/>
+      <line x1="458" y1="135" x2="442" y2="135" stroke="#0b5e5b" stroke-width="2" marker-end="url(#fa)"/>
+      <line x1="308" y1="135" x2="292" y2="135" stroke="#0b5e5b" stroke-width="2" marker-end="url(#fa)"/>
+      <line x1="158" y1="135" x2="142" y2="135" stroke="#0b5e5b" stroke-width="2" marker-end="url(#fa)"/>
+      <path d="M375,160 L375,184 L525,184 L525,64" fill="none" stroke="#7a4a00" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#fa)"/>
+      <text x="450" y="200" text-anchor="middle" font-size="12" fill="#7a4a00">loop: measure, then move the data and measure again</text>
+    </svg>
 
     <h2>1. Three memories, three speeds</h2>
     <p>On this board the weights are read on every inference, and the activations are written and read inside the arena. The memories are not equal, so the question is which data lives where.</p>
@@ -143,7 +190,18 @@
     <p>The fix has two parts. Initialisation failure stops the device before any capture starts, with a message that repeats. A run of consecutive dropped windows sets a fault flag. We tested the drop path by stalling the consumer for six seconds: the fault was raised after 20 consecutive drops, and processing resumed afterwards.</p>
     <div class="lesson-callout warn"><strong>A counter can hide the fault it should report.</strong> Our first version reset the consecutive-drop count before every send attempt, so the count never reached 20. The stall test caught it. Test the path that is supposed to report the fault, not only the path that works.</div>
 
-    <h2>8. Lab: check your own model by hand</h2>
+    <h2>8. The combinations we measured</h2>
+    <p>The placement and the kernel interact, so we measured them as pairs, on the same captures. Each cell is the median stage-1 time per window in a silence capture, measured.</p>
+    <div class="table-scroll"><table>
+      <tr><th>Weights located in</th><th>ESP-NN on</th><th>ESP-NN off (reference kernel)</th></tr>
+      <tr><td><strong>Flash</strong></td><td class="num">32.9 ms</td><td class="num">19.4 ms</td></tr>
+      <tr><td><strong>PSRAM</strong></td><td class="num">11.6 ms</td><td class="num">16.9 ms</td></tr>
+      <tr><td><strong>Internal SRAM</strong></td><td colspan="2">Does not fit with the rest of the firmware for the full model. The layer alone, at the production offset, took 1.15 ms for 32 channels (measured; see section 3)</td></tr>
+    </table></div>
+    <p>Reading the matrix: with weights in flash, the faster kernel was the slower choice. With weights in PSRAM, the faster kernel was the faster choice. The best combination on this board was PSRAM with ESP-NN on, and the production build now uses it, with a median of 11.3 ms in a production silence capture (measured). Pick the placement and the kernel together, and measure each pair.</p>
+    <div class="lesson-callout"><strong>Not in the matrix.</strong> Changing the input zero point of the model would change the input offset, and a zero offset could be one more optimisation. It is not measured as a deployable model, so it is not in this table.</div>
+
+    <h2>9. Lab: check your own model by hand</h2>
     <p>No board is needed. Use your model's numbers.</p>
     <ol>
       <li>Count the bytes of the weights that are read on every call. For our stage-1 layer: 1,950 inputs times 128 outputs, one byte each, is 249,600 bytes.</li>
