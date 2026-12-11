@@ -61,3 +61,7 @@ details.lesson-q[open] summary{margin-bottom:8px;}
 .lesson-figure .dg-line{stroke:var(--ink-faint);fill:none;stroke-width:1.6;}
 .lesson-figure .dg-arrow{stroke:var(--signal-strong);fill:none;stroke-width:2;marker-end:url(#dgArrow);}
 .lesson-actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:18px;}
+
+/* Buttons inside article text keep their own text colour (the .lesson-body link rule above would otherwise override it). */
+.lesson-body .btn-primary, .lesson-body .btn-primary:hover, .lesson-body .btn-primary:focus-visible{color:#f3f7fb;}
+.lesson-body .btn-ghost{color:var(--ink);}

@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="description" content="Timing and CPU of an embedded ML inference: the deadline, the budget, and the worst case, with measured figures for one voice-command device and a lab you can run without a board.">
+<meta name="theme-color" content="#06152B">
+<meta name="color-scheme" content="light">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Timing and CPU: The Deadline and the Worst Case — Voice Control Series — Edge2XAI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../css/site.css?v=36">
+<link rel="stylesheet" href="../css/lessons.css?v=2">
+</head>
+<body>
+<a class="skip-link" href="#main-content">Skip to main content</a>
+<header class="site">
+  <div class="wrap nav-row">
+    <a href="../index.html" class="wordmark brand-logo" aria-label="Edge2XAI home"><picture><source media="(max-width:520px)" srcset="../images/brand/neon/e2x-neon-header-symbol.png"><img class="brand-logo-img" src="../images/brand/neon/e2x-neon-header.png" alt="Edge2XAI" width="192" height="56"></picture></a>
+    <nav class="primary" id="primary-nav" aria-label="Primary navigation">
+      <a href="../books.html">Knowledge</a>
+      <a href="../practice.html">Learning</a>
+      <a href="index.html" aria-current="page">Lessons</a>
+      <a href="../edgeverse.html">EdgeVerse</a>
+      <a href="../advisory.html">Advisory</a>
+      <a href="../about.html">About</a>
+    </nav>
+    <a class="btn btn-primary" href="../contact.html">Connect</a>
+    <button class="nav-toggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="primary-nav"><span></span><span></span><span></span></button>
+  </div>
+</header>
+
+<main id="main-content">
+
+  <section class="lesson-hero">
+    <div class="wrap lesson-hero-grid" style="grid-template-columns:1fr">
+      <div class="lesson-copy">
+        <p class="breadcrumb"><a href="../index.html">Home</a> / <a href="index.html">Embedded ML Lessons</a> / <a href="voice-control-series.html">Voice control series</a> / Timing and CPU</p>
+        <p class="eyebrow">Voice control series · Lesson 8</p>
+        <h1>Timing and CPU: <em>the deadline and the worst case.</em></h1>
+        <p class="lead">An inference is not fast or slow on its own. It has to finish before the next window arrives. This lesson shows how to set the deadline, the budget and the worst case, how one model moved from 33 ms to 11 ms by changing where its weights sit, and how to check the margin for your own device.</p>
+        <p class="lesson-meta">About 20 minutes · No ML background needed · Example numbers come from one build; the lab needs no board</p>
+      </div>
+    </div>
+  </section>
+
+  <article class="lesson-body">
+
+    <div class="lesson-callout">
+      <p><strong>What this article is.</strong> A method for checking whether an inference has enough time, and for reading the timing numbers correctly:</p>
+      <ul>
+        <li><strong>A design explanation</strong> of the three timing questions: the deadline, the budget and the worst case.</li>
+        <li><strong>Measured figures</strong> from one voice-command device, each labelled with how it was obtained.</li>
+        <li><strong>A worked calculation</strong> you can repeat for your own model, with no board needed.</li>
+      </ul>
+      <p>Where the time goes inside the inference, and why the weights' location matters, is covered in <a href="esp32s3-memory-placement.html">Placing Data on an ESP32-S3</a>. This lesson uses those results and does not repeat them.</p>
+    </div>
+
+    <h2>Design thinking: the order of the questions</h2>
+    <p>An inference is not fast or slow on its own. It must finish before the next window arrives. The window cadence and its requirement are set in <a href="voice-control-01-requirements.html">lesson 1</a>. Here the question is how to read the timing numbers once you have them.</p>
+    <ol>
+      <li><strong>What is the deadline?</strong> The period of new input, not the speed you would like. Here it is one window every 100 ms.</li>
+      <li><strong>What is the budget?</strong> The share of the period the inference may use, leaving room for everything else on the same core. The agreed limits for this device were a median under 50 ms for stage 1, and an inference share under 25% of the processor.</li>
+      <li><strong>Which time do you plan for?</strong> The median shows the typical case. The worst time seen in a long run shows whether a rare slow window can break the deadline. Plan for the worst case, not only the median.</li>
+      <li><strong>Which measure is it?</strong> The time of one inference and the CPU share of the inference task are different measures. Report both, and do not expect them to match exactly.</li>
+      <li><strong>Did the output change?</strong> A change that makes the inference faster but changes its scores is a different model. Check the outputs as well as the time.</li>
+    </ol>
+
+    <h2>Worked example: the production numbers</h2>
+    <p>The production build keeps its weights in PSRAM and runs the optimised kernel. The captures below are the figures that matter for the deadline. The soak maximum is the same one lesson 1 uses in its requirements table.</p>
+    <table class="table-scroll">
+      <tr><th>Capture</th><th>Inferences</th><th>Median</th><th>Worst seen</th><th>How it was obtained</th></tr>
+      <tr><td>Silence, 10 minutes</td><td>about 6,000</td><td>11.4 ms</td><td>11.4 ms</td><td>Measured</td></tr>
+      <tr><td>Speech</td><td>963</td><td>11.5 ms</td><td>13.1 ms</td><td>Measured</td></tr>
+      <tr><td>Soak, 30 minutes</td><td>about 18,500</td><td>11.3 ms</td><td>13.2 ms</td><td>Measured</td></tr>
+    </table>
+    <p>The inference task uses about 9% of the processor, measured, with the weights in PSRAM. With the weights in flash it uses about 20%.</p>
+
+    <h3>The margins</h3>
+    <table class="table-scroll">
+      <tr><th>Quantity</th><th>Value</th><th>How it was obtained</th></tr>
+      <tr><td>Window period</td><td>100 ms</td><td>Measured (capture cadence)</td></tr>
+      <tr><td>Median time, as a share of the period</td><td>11.4%</td><td>Calculated: 11.4 ÷ 100</td></tr>
+      <tr><td>Worst time seen, as a share of the period</td><td>13.2%</td><td>Calculated: 13.2 ÷ 100</td></tr>
+      <tr><td>Median against the 50 ms target</td><td>about 4.4 times below</td><td>Calculated: 50 ÷ 11.4</td></tr>
+      <tr><td>Time left in one period at the worst seen</td><td>86.8 ms</td><td>Calculated: 100 − 13.2</td></tr>
+    </table>
+    <p>The worst time seen is from a 30-minute run. A longer run could show a slower window, so this is the longest run this build has had, not a proof of the worst case.</p>
+
+    <h2>Lab: rerun the margins for your own device</h2>
+    <p>This lab needs no board. Take three numbers from your own device or from a table like the one above: the median inference time, the worst time you saw, and the window period.</p>
+    <ol>
+      <li>Divide the median by the period. That is the median share of the period.</li>
+      <li>Divide the worst time by the period. That is the worst share.</li>
+      <li>Subtract the worst time from the period. That is the time left in the worst period.</li>
+      <li>Change the period to 25 ms, which would mean four windows per 100 ms. Repeat steps 1 to 3. Does the worst case still fit?</li>
+      <li>Replace the median with the value you would get from the other weight placement, as measured in the placement lesson. Does the budget still hold?</li>
+    </ol>
+    <p>For the device in this lesson, step 4 gives a worst share of 52.8% at a 25 ms period. The worst time still fits, but the margin is much smaller. Step 5 needs a worst case measured for that placement before any claim.</p>
+
+    <h2>What these measurements do not show</h2>
+    <ul>
+      <li><strong>Other tasks on the same core.</strong> The capture and feature tasks share the processor. The margin is for the inference alone.</li>
+      <li><strong>Stage 2.</strong> The second stage is not timed in this lesson.</li>
+      <li><strong>Other clock speeds and chips.</strong> All times are at the clock speed of this build.</li>
+      <li><strong>Energy.</strong> Time and CPU share are not power or battery figures.</li>
+    </ul>
+
+    <h2>Summary</h2>
+    <table class="table-scroll">
+      <tr><th>Question</th><th>Answer for this device</th><th>Basis</th></tr>
+      <tr><td>Is the stage-1 inference within the deadline?</td><td>Yes: 11.4 ms median and 13.2 ms worst seen, with 86.8 ms left in the worst period</td><td>Measured and calculated</td></tr>
+      <tr><td>What is the CPU cost?</td><td>About 9% of the processor for the inference task</td><td>Measured</td></tr>
+      <tr><td>Is the margin enough for a product?</td><td>Not yet known: other load and a longer run are not measured</td><td>Not measured</td></tr>
+    </table>
+
+    <div class="lesson-takeaway">
+      <strong>The mental model:</strong> the deadline is the window period, the budget is the share you can afford, and the worst time is the number that decides. Report the time and the CPU share as two measures, and check the outputs every time you change either.
+    </div>
+
+    <div class="lesson-next">
+      <h2>Keep going</h2>
+      <p>Back to <a href="voice-control-04-dynamic-memory.html">dynamic memory</a>, or see the <a href="voice-control-series.html">series page</a> for the full sequence. Questions or corrections are welcome through <a href="../contact.html">Connect</a>.</p>
+      <p><a href="index.html" class="text-link">&larr; All Embedded ML Lessons</a></p>
+    </div>
+
+    <aside class="lesson-callout" aria-labelledby="ctaTitle" style="margin-top:48px;padding:22px 24px">
+      <h2 id="ctaTitle" style="margin-top:0;font-size:1.3rem">Building an embedded ML product?</h2>
+      <p>Edge2XAI works with engineering teams on the parts of an embedded ML product that are hard to get right: memory and resource budgets, model handoff, on-device measurement, and the training that goes with them. It also works with universities on reproducible labs.</p>
+      <p>If you are defining a product, bring its constraints: the chip you are considering, the models, the latency and memory limits. We will tell you what we would measure first, and what would be a reasonable scope.</p>
+      <p style="margin-bottom:0"><a class="btn btn-primary" href="../contact.html">Contact Edge2XAI</a> &nbsp; <a href="mailto:info@edge2xai.com" class="text-link">info@edge2xai.com</a></p>
+    </aside>
+  </article>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="footer-grid">
+      <div>
+        <h2 class="footer-heading">Edge2XAI</h2>
+        <p>Embedded Systems and EdgeAI knowledge, learning, mentorship, academic engagement, and selective technical advisory.</p>
+      </div>
+      <div>
+        <h2 class="footer-heading">Knowledge</h2>
+        <ul>
+          <li><a href="../books.html#publications">Books &amp; Handbooks</a></li>
+          <li><a href="../books.html#audio-package">Packaged Learning</a></li>
+          <li><a href="../books.html#knowledge-base">Engineering Knowledge</a></li>
+          <li><a href="../books.html#guided-learning">Guided Learning</a></li>
+          <li><a href="../training.html">Mentorship</a></li>
+          <li><a href="index.html">Embedded ML Lessons</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2 class="footer-heading">Connect</h2>
+        <ul>
+          <li><a href="mailto:info@edge2xai.com">info@edge2xai.com</a></li>
+          <li><a href="https://www.linkedin.com/in/satheesh-g-40199719/" target="_blank" rel="noopener">LinkedIn</a></li>
+          <li><a href="https://github.com/Edge2XAI/Edge2XAI" target="_blank" rel="noopener">GitHub</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>&copy; 2026 Edge2XAI. All rights reserved.</span>
+      <span>Bridging Embedded Systems and Edge Intelligence</span>
+    </div>
+  </div>
+</footer>
+</body>
+</html>
