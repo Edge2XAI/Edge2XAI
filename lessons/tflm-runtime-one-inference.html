@@ -1,0 +1,830 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="description" content="A handbook for engineers using TensorFlow Lite Micro in a microcontroller product: what it is, how to choose and upgrade a version, how it runs, and how to port it or replace it.">
+<meta name="theme-color" content="#06152B">
+<meta name="color-scheme" content="light">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>TFLM in an Embedded ML Product: A Handbook — Edge2XAI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../css/site.css?v=36">
+<link rel="stylesheet" href="../css/lessons.css?v=2">
+</head>
+<body>
+<a class="skip-link" href="#main-content">Skip to main content</a>
+<header class="site">
+  <div class="wrap nav-row">
+    <a href="../index.html" class="wordmark brand-logo" aria-label="Edge2XAI home"><picture><source media="(max-width:520px)" srcset="../images/brand/neon/e2x-neon-header-symbol.png"><img class="brand-logo-img" src="../images/brand/neon/e2x-neon-header.png" alt="Edge2XAI" width="192" height="56"></picture></a>
+    <nav class="primary" id="primary-nav" aria-label="Primary navigation">
+      <a href="../books.html">Knowledge</a>
+      <a href="../practice.html">Learning</a>
+      <a href="index.html" aria-current="page">Lessons</a>
+      <a href="../edgeverse.html">EdgeVerse</a>
+      <a href="../advisory.html">Advisory</a>
+      <a href="../about.html">About</a>
+    </nav>
+    <a class="btn btn-primary" href="../contact.html">Connect</a>
+    <button class="nav-toggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="primary-nav"><span></span><span></span><span></span></button>
+  </div>
+</header>
+
+<main id="main-content">
+
+  <section class="lesson-hero">
+    <div class="wrap lesson-hero-grid" style="grid-template-columns:1fr">
+      <div class="lesson-copy">
+        <p class="breadcrumb"><a href="../index.html">Home</a> / <a href="index.html">Embedded ML Lessons</a> / TFLM handbook</p>
+        <p class="eyebrow">Handbook · Runtime</p>
+        <h1>TFLM in an embedded ML product: <em>a handbook.</em></h1>
+        <p class="lead">Everything an engineer needs to use TensorFlow Lite Micro in a product: the terms, the operators and versions that matter, how the runtime runs, how to upgrade it, and how to keep the application independent of it.</p>
+        <p class="lesson-meta">Read Part A first. The worked device is the voice-command model from the earlier lessons; the method applies to any TFLM model.</p>
+      </div>
+    </div>
+  </section>
+
+  <article class="lesson-body">
+
+    <div class="lesson-callout">
+      <p><strong>How to read this handbook.</strong> It has four parts, in the order you need them:</p>
+      <ul>
+        <li><strong>Part A, Background and pre-setup.</strong> What TFLM is, the terms used here, the operators this project uses, versions and the schema check, and where to look in the source.</li>
+        <li><strong>Part B, Actual usage.</strong> How the runtime runs: planning, the operator loop, kernel selection, power-off, and what is still unverified.</li>
+        <li><strong>Part C, Upgrades and bug fixes.</strong> When to move to a new version, where to look for fixes, and how to upgrade safely.</li>
+        <li><strong>Part D, Porting and portability.</strong> What changes from ESP32-S3 to another MCU, and how to keep the application independent of the runtime.</li>
+      </ul>
+    </div>
+    <h2 class="part">Part A. Background and pre-setup</h2>
+    <h2>A1. What TFLM is</h2>
+    <p>TensorFlow Lite Micro (TFLM) is a <strong>C++ library</strong> that runs a neural-network model on a microcontroller. You give it a model file and a fixed block of RAM. It checks the model, places every intermediate value inside that block, and runs the operators in order. It does not train models, and it does not compute features such as MFCCs. Those happen on the host or in your application code.</p>
+    <div class="table-scroll"><table>
+      <tr><th>Part</th><th>Language</th><th>Where it runs</th><th>What it is</th></tr>
+      <tr><td>Converter</td><td>Python (TensorFlow, TFLite converter)</td><td>Your PC or CI, never the MCU</td><td>Turns a trained model into a <code>.tflite</code> file, with INT8 quantisation</td></tr>
+      <tr><td>Runtime library</td><td>C++ (headers and sources)</td><td>Compiled into the firmware</td><td>The interpreter, the memory planner and the operator kernels</td></tr>
+      <tr><td>Model file</td><td>Binary FlatBuffer, embedded as a C array</td><td>Flash, copied to PSRAM at boot in this project</td><td>The graph, the weights, and the quantisation parameters</td></tr>
+    </table></div>
+    <p>Your application calls the runtime through its C++ API, or through a thin C wrapper, as this project does in <code>tflm_wrapper.cc</code>. Application code never includes kernel source files.</p>
+    <h3>Concepts to learn first, in order</h3>
+    <p>Learn these in this order. Each later section of the handbook depends on the ones before it.</p>
+    <table class="table-scroll"><tr><th>#</th><th>Concept</th><th>What you must be able to explain</th></tr>
+      <tr><td>1</td><td>Model file and schema</td><td>What the FlatBuffer holds, and why the schema version must match</td></tr>
+      <tr><td>2</td><td>Tensors and quantisation</td><td>Scale, zero point, per-tensor versus per-channel, and what the INT8 input means</td></tr>
+      <tr><td>3</td><td>Operator resolver</td><td>How operators are registered, and what fails when one is missing</td></tr>
+      <tr><td>4</td><td>Interpreter lifecycle</td><td>Construct, AllocateTensors, Invoke; why only the first allocates</td></tr>
+      <tr><td>5</td><td>Arena and planner</td><td>Persistent and non-persistent memory, head and tail, the reserved size</td></tr>
+      <tr><td>6</td><td>Prepare and Eval</td><td>What each operator computes once, and what it computes on every inference</td></tr>
+      <tr><td>7</td><td>Kernel dispatch</td><td>How the kernel is chosen (at compile time), and the fast-path conditions</td></tr>
+      <tr><td>8</td><td>Error model</td><td>TfLiteStatus, which calls return it, and how to read the first error in the log</td></tr>
+      <tr><td>9</td><td>Build-time selection</td><td>The macros and CMake options that change what is compiled</td></tr>
+      <tr><td>10</td><td>Profiling and overhead</td><td>How the profiler records events, its buffer limit, and its cost</td></tr>
+    </table>
+    <h2>A2. Terms used in this handbook</h2>
+    <p>Several words in embedded ML are used loosely. This table gives the meaning used here, and what each term is <em>not</em>. The same word can mean something different in a training script.</p>
+    <div class="table-scroll"><table>
+      <tr><th>Term</th><th>Meaning in this handbook</th><th>Not to be confused with</th><th>Where it appears in this project</th></tr>
+      <tr><td><strong>Model</strong></td><td>The trained network as a file: graph, weights and quantisation parameters</td><td>The Python code that trained it</td><td><code>model_int8.tflite</code>, 257,296 bytes</td></tr>
+      <tr><td><strong>Graph</strong></td><td>The list of operators and the tensors they connect</td><td>A chart</td><td>Three operators, eight tensors in stage 1</td></tr>
+      <tr><td><strong>Operator (op)</strong></td><td>One computation in the graph, such as a fully connected layer or a softmax</td><td>A hardware operator, or a C++ operator overload</td><td><code>FULLY_CONNECTED</code>, <code>SOFTMAX</code></td></tr>
+      <tr><td><strong>Node</strong></td><td>An operator instance in the runtime's list, with its input and output tensor indices</td><td>A tensor</td><td>Built from the model at <code>AllocateTensors</code></td></tr>
+      <tr><td><strong>Tensor</strong></td><td>A named multidimensional array with a type, a shape and quantisation parameters. Anything the graph reads or writes</td><td>Only the weights, or only the image</td><td>Eight tensors in stage 1 (table in A3)</td></tr>
+      <tr><td><strong>Input tensor</strong></td><td>The tensor the application writes before <code>Invoke</code>. Here, 1,950 int8 values</td><td>An input <em>argument</em> to a C function</td><td>Tensor 0, <code>serving_default_mfcc_input</code></td></tr>
+      <tr><td><strong>Output tensor</strong></td><td>The tensor the application reads after <code>Invoke</code>. Here, 13 int8 scores</td><td>A return value</td><td>Tensor 7, one row of 13 scores</td></tr>
+      <tr><td><strong>Weights (constant tensor)</strong></td><td>A tensor whose values are fixed in the model file. The matrix of a layer and its bias</td><td>A value that changes per inference</td><td>Tensors 1 to 4: bias and weight matrices of the two layers</td></tr>
+      <tr><td><strong>Activation</strong></td><td>A tensor whose values are computed during an inference, from the input and the weights. Its contents change every window</td><td>The activation <em>function</em> such as ReLU (although the function may be fused into the operator)</td><td>Tensors 5 and 6 (layer outputs), and tensor 7</td></tr>
+      <tr><td><strong>Intermediate tensor</strong></td><td>An activation that is neither the input nor the output. It exists only between two operators</td><td>A temporary file on disk</td><td>Tensors 5 and 6 in stage 1</td></tr>
+      <tr><td><strong>Tensor arena</strong></td><td>The single fixed block of RAM the application provides, which holds all activations and runtime bookkeeping. Its size is set at build time</td><td>A pool that grows when needed</td><td>16,384 bytes reserved, 3,904 used at boot</td></tr>
+      <tr><td><strong>Planner</strong></td><td>The code that decides the offset of each activation inside the arena, once, at <code>AllocateTensors</code></td><td>The scheduler of the RTOS</td><td><code>GreedyMemoryPlanner</code> in the vendored component</td></tr>
+      <tr><td><strong>Persistent memory</strong></td><td>Arena memory that lives for the whole model: node data, tensor descriptors, allocator objects</td><td>Memory that is freed after each operator</td><td>The tail of the arena</td></tr>
+      <tr><td><strong>Non-persistent memory</strong></td><td>Arena memory reused between operators: activations and scratch buffers</td><td>Heap memory</td><td>The head of the arena</td></tr>
+      <tr><td><strong>Scratch buffer</strong></td><td>Temporary memory an operator asks for during planning, used during its <code>Eval</code></td><td>A stack buffer</td><td>Requested by operators that need work space</td></tr>
+      <tr><td><strong>Op resolver</strong></td><td>The list of operator implementations the application links in. An operator missing from the list fails at planning</td><td>A compiler</td><td><code>MicroMutableOpResolver&lt;4&gt;</code></td></tr>
+      <tr><td><strong>Kernel</strong></td><td>The code that computes one operator for one target, such as the reference or the ESP-NN version of a fully connected layer</td><td>An operating-system kernel</td><td><code>esp_nn/fully_connected.cc</code> and the ESP-NN component</td></tr>
+      <tr><td><strong>Prepare</strong></td><td>Work done once per operator during <code>AllocateTensors</code>: computing fixed multipliers and offsets</td><td>The per-inference work</td><td><code>FullyConnectedPrepare</code></td></tr>
+      <tr><td><strong>Eval (Invoke)</strong></td><td>The per-inference computation of an operator. <code>Invoke</code> is the call that runs all of them in order</td><td>Eval as in a formula</td><td><code>FullyConnectedEval</code>, <code>MicroInterpreter::Invoke</code></td></tr>
+      <tr><td><strong>Quantisation</strong></td><td>Storing real values as integers. A value is real = scale × (q − zero point)</td><td>Lossy compression</td><td>Input scale 0.86690491, zero point -13</td></tr>
+      <tr><td><strong>Scale and zero point</strong></td><td>The two numbers that map an integer tensor to real values</td><td>Mean and variance</td><td>One scale per tensor, or one per channel for weights</td></tr>
+      <tr><td><strong>Per-channel quantisation</strong></td><td>A separate scale for each output channel of a weight tensor</td><td>Per-layer quantisation</td><td>Stage-1 weights: 128 scales, all zero points 0</td></tr>
+      <tr><td><strong>Schema</strong></td><td>The definition of the FlatBuffer layout. Its version is recorded in the file</td><td>The database schema</td><td>Version 3, file identifier <code>TFL3</code></td></tr>
+      <tr><td><strong>Schema version</strong></td><td>The number that must match between the file and the runtime</td><td>The version of TensorFlow</td><td><code>TFLITE_SCHEMA_VERSION</code> = 3</td></tr>
+      <tr><td><strong>Delegate</strong></td><td>An optional backend that runs part of the graph elsewhere (for example a GPU or NPU). Not used on the MCU in this project</td><td>A delegate object in the application</td><td>The host XNNPACK delegate, used only in host checks</td></tr>
+      <tr><td><strong>Profiler</strong></td><td>An optional recorder of per-operator time, with a fixed event buffer</td><td>A debugger</td><td><code>MicroProfiler</code>, profile build only</td></tr>
+      <tr><td><strong>Golden vectors</strong></td><td>Fixed inputs with reference outputs computed on the host, used to check the device</td><td>Test data from a dataset</td><td>Parity test vectors</td></tr>
+      <tr><td><strong>Self-test</strong></td><td>A check run at boot on a known input (silence) that must give a clear result, before the device accepts windows</td><td>A unit test in CI</td><td><code>inference.c</code>, boot self-test</td></tr>
+    </table></div>
+    <h2>A3. The operators this project uses</h2>
+    <p>The table below is read from the two INT8 model files with TensorFlow on the host. It is the list the runtime must support.</p>
+    <div class="table-scroll"><table>
+      <tr><th>Stage</th><th>Operator</th><th>Count</th><th>Inputs (tensor indices)</th><th>Outputs</th><th>What it computes</th></tr>
+      <tr><td>1</td><td>FULLY_CONNECTED</td><td>2</td><td>0, 4, 3 (input, weights, bias)  then  5, 2, 1</td><td>5, then 6</td><td>Layer 1: 1,950 inputs to 128. Layer 2: 128 to 13 (logits)</td></tr>
+      <tr><td>1</td><td>SOFTMAX</td><td>1</td><td>6</td><td>7</td><td>Turns the 13 logits into scores for the classes</td></tr>
+      <tr><td>2</td><td>FULLY_CONNECTED</td><td>2</td><td>0, 4, 3  then  5, 2, 1</td><td>5, then 6</td><td>Layer 1: 1,950 inputs to 32. Layer 2: 32 to 4</td></tr>
+      <tr><td>2</td><td>SOFTMAX</td><td>1</td><td>6</td><td>7</td><td>Scores for the 4 Set classes</td></tr>
+    </table></div>
+    <p>The host interpreter also reports a <code>DELEGATE</code> entry. It is the XNNPACK delegate the host uses for speed. It is not in the model file and is not used on the device.</p>
+    <p><strong>Registered but not used.</strong> The firmware registers four operators in both stages: fully connected, softmax, quantize and dequantize (<code>tflm_wrapper.cc:140</code> to <code>:144</code>, and <code>tflm_wrapper_channel.cc:106</code> to <code>:110</code>). The models use only the first two. Quantize and dequantize are harmless but add code to the image. Removing them is a size trade-off to make when flash matters: keep them only if a future model needs them.</p>
+    <p><strong>Tensor summary, stage 1 (read from the file).</strong></p>
+    <div class="table-scroll"><table>
+      <tr><th>Tensor</th><th>Kind</th><th>Type and shape</th><th>Quantisation</th></tr>
+      <tr><td>0</td><td>Input</td><td>int8, [1, 1950]</td><td>scale 0.86690491, zero point -13</td></tr>
+      <tr><td>1, 3</td><td>Weights (bias)</td><td>int32, [13] and [128]</td><td>scale per output channel, zero point 0</td></tr>
+      <tr><td>2, 4</td><td>Weights (matrix)</td><td>int8, [13, 128] and [128, 1950]</td><td>per-channel scales, zero point 0</td></tr>
+      <tr><td>5</td><td>Intermediate (layer-1 output)</td><td>int8, [1, 128]</td><td>zero point -128</td></tr>
+      <tr><td>6</td><td>Intermediate (logits)</td><td>int8, [1, 13]</td><td>zero point 76</td></tr>
+      <tr><td>7</td><td>Output (scores)</td><td>int8, [1, 13]</td><td>zero point -128</td></tr>
+    </table></div>
+    <p>Stage 2 has the same pattern with a different input zero point (-10, against -13 in stage 1). Each stage has its own model file, its own arena and its own quantisation. Never reuse one stage's input parameters for the other.</p>
+    <h2>A4. Where the interfaces come from, and how they are installed</h2>
+    <ul>
+      <li><strong>Upstream.</strong> TFLM is an open-source project. Its repository is <code>github.com/tensorflow/tflite-micro</code>. Its headers, such as <code>tensorflow/lite/micro/micro_interpreter.h</code>, define the API you program against.</li>
+      <li><strong>Vendor port.</strong> Espressif publishes <code>esp-tflite-micro</code>. It is a copy of upstream TFLM with ESP-IDF build files and optimised kernels for ESP32-S3. It is distributed through the Espressif Component Registry, and this project uses it.</li>
+      <li><strong>Optimised kernels.</strong> ESP-NN (<code>espressif/esp-nn</code>) is a separate component that supplies faster operators. CMSIS-NN plays the same role on Arm.</li>
+      <li><strong>Installing on ESP-IDF.</strong> <code>idf.py add-dependency "esp-tflite-micro"</code> adds the component. The component manager records the exact version in <code>dependencies.lock</code>. This project pins version 1.3.5, ESP-NN 1.2.3, and ESP-IDF 5.5.0.</li>
+      <li><strong>The interface you program against.</strong> The application includes the upstream headers (<code>micro_interpreter.h</code>, <code>micro_mutable_op_resolver.h</code>, <code>schema_generated.h</code>). Application code never needs a kernel header.</li>
+    </ul>
+    <div class="lesson-callout"><p><strong>Who provides what, for this project.</strong> The C++ interfaces are upstream TFLM's. The ESP32-S3 build, the optimised kernels and the ESP-IDF glue come from Espressif's port. The model and its converter are ours. The application's wrapper, <code>tflm_wrapper.cc</code>, is ours too.</p></div>
+    <h2>A5. Which TFLM version is adequate for a project</h2>
+    <p>There is no single correct version. Choose one by checking these conditions in order, then pin the exact version and its commit. Do not let it float.</p>
+    <ol>
+      <li><strong>Your ESP-IDF version.</strong> The component requires ESP-IDF 5.0 or later, and Espressif follows the ESP-IDF support schedule. This project uses ESP-IDF 5.5.0.</li>
+      <li><strong>The schema.</strong> The model file's schema version must equal the runtime's <code>TFLITE_SCHEMA_VERSION</code>. Section A6 shows how to check both.</li>
+      <li><strong>Your operators.</strong> List the operators in the model (table A3) and confirm each has an implementation in the version you choose.</li>
+      <li><strong>Your kernels.</strong> Check whether the optimised kernel for your chip exists in that version, and which ESP-NN version it needs.</li>
+      <li><strong>Known fixes.</strong> Read the release notes and commit history for fixes that touch your operators, in both the Espressif port and upstream (Part C).</li>
+      <li><strong>Your tests.</strong> A version change is a runtime change. Re-run the parity test, the silence test and the boot self-test before you accept it.</li>
+    </ol>
+    <div class="lesson-callout"><p><strong>This project today.</strong> TFLM component 1.3.5 (source commit 5f31ea08, abbreviated), ESP-NN 1.2.3, ESP-IDF 5.5.0, schema 3. Three operators in use, four registered. These values are read from <code>dependencies.lock</code>, <code>idf_component.yml</code>, the PlatformIO framework package and the model file.</p></div>
+    <h2>A6. How to check that the model's schema matches the runtime</h2>
+    <p>A schema mismatch is the most common load-time failure, and it should be caught before the device ever runs. There are four checks, from the host to the device:</p>
+    <ol>
+      <li><strong>On the model file (host).</strong> A TFLite file records its schema version in its file identifier, bytes 4 to 7. Our file has <code>TFL3</code>, which is schema 3. Command: <code>python3 -c "print(open('ml/models/2026-11-24_kws_v1_fix1/int8/stage1/model_int8.tflite','rb').read()[4:8])"</code>.</li>
+      <li><strong>On the runtime (source).</strong> <code>TFLITE_SCHEMA_VERSION</code> is defined as 3 in <code>micro_interpreter.h</code>, line 42, in the vendored component.</li>
+      <li><strong>On the firmware (build and boot).</strong> The wrapper compares the version field of the loaded model with <code>TFLITE_SCHEMA_VERSION</code> (<code>tflm_wrapper.cc</code>, line 132, and <code>tflm_wrapper_channel.cc</code>, line 99). A mismatch logs <code>Schema mismatch: model=… expected=…</code> and stops the init.</li>
+      <li><strong>On the converter (host).</strong> The converter writes the schema version of the TensorFlow release that runs it. Do not guess the version from the TensorFlow version number: check the file identifier (check 1), because it is what the runtime reads. Re-check after every converter upgrade.</li>
+    </ol>
+    <div class="lesson-callout"><p><strong>Rule.</strong> If check 1 and check 2 disagree, do not build. A matching boot log is not enough on its own: it proves the schema check passed in this build, not in a future one.</p></div>
+    <h2>A7. The layers of this project, and where to look in the source</h2>
+    <p>The product is layered so that only one component touches the TFLM API. The diagram below is the same one used in Part B. Use the table after it to find the code for each question.</p>
+    <figure class="lesson-figure">
+<svg viewBox="0 0 760 390" role="img" aria-label="Layered architecture: application, inference service, TFLM wrapper and runtime, kernels, signal path, drivers and platform, hardware. TFLM and its kernels are highlighted.">
+  <text x="20" y="24" font-size="16" font-weight="600">Where TFLM sits in the product</text>
+  <rect class="dg-box" x="20" y="40" width="720" height="44" rx="6"/>
+  <text x="40" y="67" font-size="13" font-weight="600">Application: router (votes, cooldown) and event output (UART)</text>
+  <rect class="dg-box" x="20" y="92" width="720" height="44" rx="6"/>
+  <text x="40" y="119" font-size="13" font-weight="600">Inference service: queue, frame pool, task, boot self-test, faults</text>
+  <rect class="dg-accent" x="20" y="144" width="720" height="58" rx="6"/>
+  <text x="40" y="170" font-size="13" font-weight="600">TFLM wrapper and runtime: model copy in PSRAM, interpreter, arena</text>
+  <text x="40" y="190" font-size="12">tflm_wrapper.cc calls GetModel, MicroInterpreter, AllocateTensors, Invoke</text>
+  <rect class="dg-accent" x="20" y="214" width="720" height="44" rx="6"/>
+  <text x="40" y="241" font-size="13" font-weight="600">Kernels: ESP-NN (fully connected, per channel), reference operators</text>
+  <rect class="dg-box" x="20" y="266" width="720" height="44" rx="6"/>
+  <text x="40" y="293" font-size="13" font-weight="600">Signal path: features (MFCC, 50 by 39 window), audio pipeline (frame pool, queues)</text>
+  <rect class="dg-box" x="20" y="318" width="720" height="34" rx="6"/>
+  <text x="40" y="340" font-size="13" font-weight="600">Drivers and platform: ES7210 codec, I2S, FreeRTOS, ESP-IDF, PSRAM</text>
+  <text x="20" y="378" font-size="12" class="dg-small">Shaded: TFLM and the kernels it calls. Only the wrapper touches the TFLM API.</text>
+</svg>
+    <figcaption>Figure 1. Layers from the application down to the hardware. The inference service never sees a tensor.</figcaption>
+    </figure>
+    <div class="table-scroll"><table>
+      <tr><th>You need to…</th><th>Start at</th><th>Check</th></tr>
+      <tr><td>Understand the public interpreter API</td><td><code>micro_interpreter.h</code>, <code>micro_interpreter.cc</code></td><td>Constructor arguments; the return codes of <code>AllocateTensors</code> and <code>Invoke</code></td></tr>
+      <tr><td>Understand the operator loop</td><td><code>micro_interpreter_graph.cc</code></td><td><code>InvokeSubgraph</code>, the profiler scope, and the error message on a failed operator</td></tr>
+      <tr><td>Fix an arena or allocation failure</td><td><code>micro_allocator.cc</code>, <code>memory_planner/</code></td><td><code>CommitStaticMemoryPlan</code>, the tail sizing, the head reserve</td></tr>
+      <tr><td>Register or add an operator</td><td><code>micro_mutable_op_resolver.h</code></td><td>The resolver size template argument, and the <code>Add*</code> call for each operator</td></tr>
+      <tr><td>Understand the fully connected kernel</td><td><code>kernels/fully_connected_common.cc</code>, <code>kernels/esp_nn/fully_connected.cc</code></td><td>Offsets from the zero points; the <code>ESP_NN</code> branch</td></tr>
+      <tr><td>Check the optimised fast path</td><td>ESP-NN, <code>src/fully_connected/esp_nn_fully_connected_esp32s3.c</code></td><td>Filter offset, row length, alignment, input-offset pass</td></tr>
+      <tr><td>Check that the build selects ESP-NN</td><td>Component <code>CMakeLists.txt</code></td><td>The <code>-DESP_NN</code> definition at line 135</td></tr>
+      <tr><td>Check the project's wrapper</td><td><code>firmware/components/tflm_wrapper/tflm_wrapper.cc</code></td><td>Load (111), schema check (132), registration (140), interpreter (147), infer (187)</td></tr>
+      <tr><td>Check a model's tensors</td><td>The model file, read with TensorFlow on the host</td><td>Type, shape, scales and zero points of every tensor</td></tr>
+    </table></div>
+    <div class="lesson-callout"><p><strong>Reading tip.</strong> Read the headers first; they are short and show the contract. Then read one operator from its registration, through <code>Prepare</code>, to <code>Eval</code>. In this project, the fully connected operator is the best one to start with.</p></div>
+    <h2 class="part">Part B. Actual usage: how the runtime runs</h2>
+    <p>The four chapters below follow the same lens: what we designed, what testing taught us, how we fixed and re-certified it, and what the next project can reuse. The lens is summarised in the figure.</p>
+    <figure class="lesson-figure">
+<svg viewBox="0 0 760 150" role="img" aria-label="Six steps: design with a limit, test with a fixed protocol, learn what failed, fix one thing, re-certify with the same protocol, and reuse in the next project">
+  <defs><marker id="dgArrowP9L" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#5c6b7a"/></marker></defs>
+  <rect class="dg-box" x="10" y="40" width="112" height="60" rx="6"/>
+  <text x="66" y="64" font-size="13" text-anchor="middle" font-weight="600">Design</text>
+  <text x="66" y="84" font-size="11" text-anchor="middle">with a limit</text>
+  <rect class="dg-box" x="136" y="40" width="112" height="60" rx="6"/>
+  <text x="192" y="64" font-size="13" text-anchor="middle" font-weight="600">Test</text>
+  <text x="192" y="84" font-size="11" text-anchor="middle">fixed protocol</text>
+  <rect class="dg-warn" x="262" y="40" width="112" height="60" rx="6"/>
+  <text x="318" y="64" font-size="13" text-anchor="middle" font-weight="600">Learn</text>
+  <text x="318" y="84" font-size="11" text-anchor="middle">what failed</text>
+  <rect class="dg-box" x="388" y="40" width="112" height="60" rx="6"/>
+  <text x="444" y="64" font-size="13" text-anchor="middle" font-weight="600">Fix</text>
+  <text x="444" y="84" font-size="11" text-anchor="middle">one thing</text>
+  <rect class="dg-accent" x="514" y="40" width="112" height="60" rx="6"/>
+  <text x="570" y="64" font-size="13" text-anchor="middle" font-weight="600">Re-certify</text>
+  <text x="570" y="84" font-size="11" text-anchor="middle">same protocol</text>
+  <rect class="dg-accent" x="640" y="40" width="112" height="60" rx="6"/>
+  <text x="696" y="64" font-size="13" text-anchor="middle" font-weight="600">Reuse</text>
+  <text x="696" y="84" font-size="11" text-anchor="middle">next project</text>
+  <line class="dg-line" x1="122" y1="70" x2="134" y2="70" marker-end="url(#dgArrowP9L)"/>
+  <line class="dg-line" x1="248" y1="70" x2="260" y2="70" marker-end="url(#dgArrowP9L)"/>
+  <line class="dg-line" x1="374" y1="70" x2="386" y2="70" marker-end="url(#dgArrowP9L)"/>
+  <line class="dg-line" x1="500" y1="70" x2="512" y2="70" marker-end="url(#dgArrowP9L)"/>
+  <line class="dg-line" x1="626" y1="70" x2="638" y2="70" marker-end="url(#dgArrowP9L)"/>
+  <text x="380" y="132" font-size="12" text-anchor="middle" class="dg-small">Every chapter below follows these steps. Where a step is not done yet, the chapter says so.</text>
+</svg>
+    <figcaption>Figure 2. The lens for every chapter: design, test, learn, fix, re-certify, reuse.</figcaption>
+    </figure>
+    <h2>B1. Plan once, then only run</h2>
+    <h3>What we designed</h3>
+    <p>A fixed arena, sized before the first window, and no allocation on the inference path. Memory is known at boot, not discovered at run time.</p>
+    <h3>What tracing taught us</h3>
+    <ul>
+      <li><strong>Planning happens once.</strong> <code>AllocateTensors</code> prepares each operator and plans memory. <code>Invoke</code> only walks the operator list.</li>
+      <li><strong>The arena has two ends.</strong> The head (non-persistent) holds activations and scratch buffers, placed by the planner. The tail (persistent) holds allocator objects and node data. Every allocation is aligned to 16 bytes.</li>
+      <li><strong>The use is small.</strong> The runtime reports 3,904 bytes used of the 16,384 reserved. The split between head and tail is calculated, not yet dumped.</li>
+    </ul>
+    <figure class="lesson-figure">
+<svg viewBox="0 0 760 546" role="img" aria-label="Sequence of boot: app_main starts inference_init, which starts the wrapper, the interpreter and planning, the self-test and the inference task">
+  <defs><marker id="sa_83163" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#5c6b7a"/></marker></defs>
+  <text x="20" y="24" font-size="16" font-weight="600">Boot: from app_main to the first window</text>
+  <rect class="dg-box" x="8.0" y="50" width="124" height="40" rx="6"/>
+  <text x="70.0" y="74" font-size="12" text-anchor="middle" font-weight="600">app_main</text>
+  <line x1="70.0" y1="90" x2="70.0" y2="532" stroke="#9aa8b5" stroke-dasharray="4 4"/>
+  <rect class="dg-box" x="163.0" y="50" width="124" height="40" rx="6"/>
+  <text x="225.0" y="74" font-size="12" text-anchor="middle" font-weight="600">inference</text>
+  <line x1="225.0" y1="90" x2="225.0" y2="532" stroke="#9aa8b5" stroke-dasharray="4 4"/>
+  <rect class="dg-box" x="318.0" y="50" width="124" height="40" rx="6"/>
+  <text x="380.0" y="74" font-size="12" text-anchor="middle" font-weight="600">tflm_wrapper</text>
+  <line x1="380.0" y1="90" x2="380.0" y2="532" stroke="#9aa8b5" stroke-dasharray="4 4"/>
+  <rect class="dg-box" x="473.0" y="50" width="124" height="40" rx="6"/>
+  <text x="535.0" y="74" font-size="12" text-anchor="middle" font-weight="600">TFLM interpreter</text>
+  <line x1="535.0" y1="90" x2="535.0" y2="532" stroke="#9aa8b5" stroke-dasharray="4 4"/>
+  <rect class="dg-box" x="628.0" y="50" width="124" height="40" rx="6"/>
+  <text x="690.0" y="74" font-size="12" text-anchor="middle" font-weight="600">FreeRTOS</text>
+  <line x1="690.0" y1="90" x2="690.0" y2="532" stroke="#9aa8b5" stroke-dasharray="4 4"/>
+  <line x1="70.0" y1="116" x2="225.0" y2="116" stroke="#5c6b7a" stroke-width="1.6" marker-end="url(#sa_83163)"/>
+  <text x="147.5" y="110" font-size="11" text-anchor="middle">inference_init()</text>
+  <line x1="225.0" y1="156" x2="380.0" y2="156" stroke="#5c6b7a" stroke-width="1.6" marker-end="url(#sa_83163)"/>
+  <text x="302.5" y="150" font-size="11" text-anchor="middle">tflm_wrapper_init(cfg)</text>
+  <line x1="380.0" y1="196" x2="535.0" y2="196" stroke="#5c6b7a" stroke-width="1.6" marker-end="url(#sa_83163)"/>
+  <text x="457.5" y="190" font-size="11" text-anchor="middle">GetModel, copy to PSRAM</text>
+  <line x1="380.0" y1="236" x2="535.0" y2="236" stroke="#5c6b7a" stroke-width="1.6" marker-end="url(#sa_83163)"/>
+  <text x="457.5" y="230" font-size="11" text-anchor="middle">MicroInterpreter(model, resolver, arena)</text>
+  <line x1="380.0" y1="276" x2="535.0" y2="276" stroke="#5c6b7a" stroke-width="1.6" marker-end="url(#sa_83163)"/>
+  <text x="457.5" y="270" font-size="11" text-anchor="middle">AllocateTensors()</text>
+  <line x1="535.0" y1="316" x2="380.0" y2="316" stroke="#5c6b7a" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#sa_83163)"/>
+  <text x="457.5" y="310" font-size="11" text-anchor="middle">offsets fixed, 3,904 B used</text>
+  <line x1="225.0" y1="356" x2="380.0" y2="356" stroke="#5c6b7a" stroke-width="1.6" marker-end="url(#sa_83163)"/>
+  <text x="302.5" y="350" font-size="11" text-anchor="middle">self-test: all-zero window must be silence</text>
+  <line x1="225.0" y1="396" x2="690.0" y2="396" stroke="#5c6b7a" stroke-width="1.6" marker-end="url(#sa_83163)"/>
+  <text x="457.5" y="390" font-size="11" text-anchor="middle">xTaskCreatePinnedToCore(inference, core 1, prio 6)</text>
+  <line x1="70.0" y1="436" x2="690.0" y2="436" stroke="#5c6b7a" stroke-width="1.6" marker-end="url(#sa_83163)"/>
+  <text x="380.0" y="430" font-size="11" text-anchor="middle">capture (core 0, prio 8) and features (core 1, prio 7) start</text>
+  <text x="70.0" y="480" font-size="11" text-anchor="middle" class="dg-small">app_main returns; tasks run</text>
+</svg>
+    <figcaption>Figure 3. Boot order. Planning happens once, inside AllocateTensors. The self-test runs before any window is accepted.</figcaption>
+    </figure>
+    <figure class="lesson-figure">
+<svg viewBox="0 0 760 200" role="img" aria-label="Arena of 16,384 bytes to scale: head of about 2,078 bytes at the left, tail of about 1,826 bytes at the right, and 12,480 unused bytes between them">
+  <text x="20" y="24" font-size="16" font-weight="600">The arena: 16,384 bytes reserved, 3,904 used</text>
+  <rect class="dg-accent" x="40" y="50" width="86.2" height="60" rx="3"/>
+  <rect class="dg-box" x="126.2" y="50" width="517.8" height="60" rx="0"/>
+  <rect class="dg-warn" x="644" y="50" width="76" height="60" rx="3"/>
+  <text x="83" y="84" font-size="12" text-anchor="middle">head 2,078 B</text>
+  <text x="385" y="84" font-size="13" text-anchor="middle" class="dg-small">unused reserve, 12,480 B</text>
+  <text x="682" y="84" font-size="12" text-anchor="middle">tail 1,826 B</text>
+  <line class="dg-line" x1="40" y1="124" x2="720" y2="124"/>
+  <text x="40" y="144" font-size="12" class="dg-small">0</text>
+  <text x="720" y="144" font-size="12" text-anchor="end" class="dg-small">16,384 B</text>
+  <text x="40" y="172" font-size="12">Head, from the start: activations and scratch buffers, placed by the planner. Tail, from the end: allocator objects and node data, never freed.</text>
+  <text x="40" y="190" font-size="12" class="dg-small">Head and tail sizes are calculated from the tensor sizes; the planner's offsets have not been dumped yet.</text>
+</svg>
+    <figcaption>Figure 4. To scale. Most of the arena is reserved and unused. The head and tail split is calculated, not yet measured.</figcaption>
+    </figure>
+    <h3>How we fixed it and re-certified</h3>
+    <p>The reserve stays at four times the use. The boot check reports the used bytes, and reboot runs showed the same boot each time. The split is still calculated.</p>
+    <h3>What the next project can reuse</h3>
+    <p>Read the used bytes once after planning and keep the reserve. When the model changes, dump the offsets and compare them with the new sizes.</p>
+    <div class="lesson-callout"><p><strong>Take home.</strong> A runtime that plans once makes memory a boot-time fact, and a boot check confirms it every time.</p></div>
+    <h2>B2. The operator loop: one window, end to end</h2>
+    <h3>What we designed</h3>
+    <p>The first fully connected layer was expected to dominate. A profiler was planned to confirm it before any optimisation.</p>
+    <h3>What tracing taught us</h3>
+    <ul>
+      <li><strong>The first layer does almost all the work.</strong> In the profiling build, over 429 inferences, it took 98% of operator time; the second layer under 1%; softmax about 1.4%.</li>
+      <li><strong>The profiler has a cost.</strong> At most 0.5 ms on this build, and that figure includes printing. Production timing is taken with the profiler off.</li>
+      <li><strong>The event buffer is small.</strong> It holds 4,096 events and must be cleared before each inference in a loop.</li>
+    </ul>
+    <figure class="lesson-figure">
+<svg viewBox="0 0 760 360" role="img" aria-label="Call path of one inference: planning runs once at start-up; each window runs Invoke, which runs the three operators in order, and the first operator runs the ESP-NN kernel">
+  <defs><marker id="dgArrowT" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#5c6b7a"/></marker></defs>
+  <text x="20" y="24" font-size="16" font-weight="600">One inference, from start-up to the kernel</text>
+  <rect x="10" y="40" width="740" height="110" rx="8" fill="none" stroke="#9aa8b5" stroke-dasharray="6 4"/>
+  <text x="24" y="58" font-size="12" class="dg-small">ONCE, AT START-UP</text>
+  <rect class="dg-box" x="30" y="72" width="200" height="60" rx="6"/>
+  <text x="130" y="96" font-size="13" text-anchor="middle" font-weight="600">Construct</text>
+  <text x="130" y="116" font-size="12" text-anchor="middle">model, op list, arena</text>
+  <rect class="dg-box" x="280" y="72" width="200" height="60" rx="6"/>
+  <text x="380" y="96" font-size="13" text-anchor="middle" font-weight="600">AllocateTensors</text>
+  <text x="380" y="116" font-size="12" text-anchor="middle">prepare, then plan memory</text>
+  <rect class="dg-box" x="530" y="72" width="200" height="60" rx="6"/>
+  <text x="630" y="96" font-size="13" text-anchor="middle" font-weight="600">Arena offsets fixed</text>
+  <text x="630" y="116" font-size="12" text-anchor="middle">3,904 B used at boot</text>
+  <line class="dg-line" x1="230" y1="102" x2="278" y2="102" marker-end="url(#dgArrowT)"/>
+  <line class="dg-line" x1="480" y1="102" x2="528" y2="102" marker-end="url(#dgArrowT)"/>
+  <rect x="10" y="168" width="740" height="180" rx="8" fill="none" stroke="#9aa8b5" stroke-dasharray="6 4"/>
+  <text x="24" y="186" font-size="12" class="dg-small">EVERY WINDOW (Invoke)</text>
+  <rect class="dg-box" x="30" y="200" width="150" height="60" rx="6"/>
+  <text x="105" y="224" font-size="13" text-anchor="middle" font-weight="600">Invoke</text>
+  <text x="105" y="244" font-size="11" text-anchor="middle">walks the operator list</text>
+  <rect class="dg-accent" x="210" y="200" width="170" height="60" rx="6"/>
+  <text x="295" y="224" font-size="13" text-anchor="middle" font-weight="600">Fully connected 1</text>
+  <text x="295" y="244" font-size="11" text-anchor="middle">98% of operator time</text>
+  <rect class="dg-box" x="410" y="200" width="150" height="60" rx="6"/>
+  <text x="485" y="224" font-size="13" text-anchor="middle" font-weight="600">Fully connected 2</text>
+  <text x="485" y="244" font-size="11" text-anchor="middle">under 1%</text>
+  <rect class="dg-box" x="590" y="200" width="150" height="60" rx="6"/>
+  <text x="665" y="224" font-size="13" text-anchor="middle" font-weight="600">Softmax</text>
+  <text x="665" y="244" font-size="11" text-anchor="middle">about 1.4%</text>
+  <line class="dg-line" x1="180" y1="230" x2="208" y2="230" marker-end="url(#dgArrowT)"/>
+  <line class="dg-line" x1="380" y1="230" x2="408" y2="230" marker-end="url(#dgArrowT)"/>
+  <line class="dg-line" x1="560" y1="230" x2="588" y2="230" marker-end="url(#dgArrowT)"/>
+  <rect class="dg-warn" x="210" y="284" width="170" height="44" rx="6"/>
+  <text x="295" y="311" font-size="12" text-anchor="middle">ESP-NN kernel, next figure</text>
+  <line class="dg-line" x1="295" y1="262" x2="295" y2="282" marker-end="url(#dgArrowT)"/>
+  <text x="420" y="306" font-size="12" class="dg-small">Each operator is followed by a reset of the temporary allocations.</text>
+</svg>
+    <figcaption>Figure 5. Planning happens once. Each window runs only the operator loop. Shares are from the profiling build over 429 inferences.</figcaption>
+    </figure>
+    <figure class="lesson-figure">
+<svg viewBox="0 0 760 410" role="img" aria-label="Sequence of one window: capture, features, inference task, TFLM, then the router and UART">
+  <defs><marker id="sa_90956" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#5c6b7a"/></marker></defs>
+  <text x="20" y="24" font-size="16" font-weight="600">One window, end to end</text>
+  <rect class="dg-box" x="8.0" y="50" width="124" height="40" rx="6"/>
+  <text x="70.0" y="74" font-size="12" text-anchor="middle" font-weight="600">Capture task</text>
+  <line x1="70.0" y1="90" x2="70.0" y2="396" stroke="#9aa8b5" stroke-dasharray="4 4"/>
+  <rect class="dg-box" x="163.0" y="50" width="124" height="40" rx="6"/>
+  <text x="225.0" y="74" font-size="12" text-anchor="middle" font-weight="600">Features task</text>
+  <line x1="225.0" y1="90" x2="225.0" y2="396" stroke="#9aa8b5" stroke-dasharray="4 4"/>
+  <rect class="dg-box" x="318.0" y="50" width="124" height="40" rx="6"/>
+  <text x="380.0" y="74" font-size="12" text-anchor="middle" font-weight="600">Inference task</text>
+  <line x1="380.0" y1="90" x2="380.0" y2="396" stroke="#9aa8b5" stroke-dasharray="4 4"/>
+  <rect class="dg-box" x="473.0" y="50" width="124" height="40" rx="6"/>
+  <text x="535.0" y="74" font-size="12" text-anchor="middle" font-weight="600">TFLM</text>
+  <line x1="535.0" y1="90" x2="535.0" y2="396" stroke="#9aa8b5" stroke-dasharray="4 4"/>
+  <rect class="dg-box" x="628.0" y="50" width="124" height="40" rx="6"/>
+  <text x="690.0" y="74" font-size="12" text-anchor="middle" font-weight="600">Router and UART</text>
+  <line x1="690.0" y1="90" x2="690.0" y2="396" stroke="#9aa8b5" stroke-dasharray="4 4"/>
+  <line x1="70.0" y1="116" x2="225.0" y2="116" stroke="#5c6b7a" stroke-width="1.6" marker-end="url(#sa_90956)"/>
+  <text x="147.5" y="110" font-size="11" text-anchor="middle">20 ms frame via out_q</text>
+  <line x1="225.0" y1="160" x2="380.0" y2="160" stroke="#5c6b7a" stroke-width="1.6" marker-end="url(#sa_90956)"/>
+  <text x="302.5" y="154" font-size="11" text-anchor="middle">inference_enqueue_features: slot from g_free, into g_q</text>
+  <line x1="380.0" y1="204" x2="535.0" y2="204" stroke="#5c6b7a" stroke-width="1.6" marker-end="url(#sa_90956)"/>
+  <text x="457.5" y="198" font-size="11" text-anchor="middle">tflm_wrapper_infer: copy, Invoke</text>
+  <line x1="535.0" y1="248" x2="380.0" y2="248" stroke="#5c6b7a" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#sa_90956)"/>
+  <text x="457.5" y="242" font-size="11" text-anchor="middle">scores, argmax</text>
+  <line x1="380.0" y1="292" x2="690.0" y2="292" stroke="#5c6b7a" stroke-width="1.6" marker-end="url(#sa_90956)"/>
+  <text x="535.0" y="286" font-size="11" text-anchor="middle">votes: threshold 20, 3 of 10, cooldown 2 s</text>
+  <text x="690.0" y="340" font-size="11" text-anchor="middle" class="dg-small">one JSON line per decision</text>
+</svg>
+    <figcaption>Figure 6. One window, from capture to the event. After boot, only the inference task calls Invoke. The self-test calls it once, during boot.</figcaption>
+    </figure>
+    <figure class="lesson-figure">
+<svg viewBox="0 0 760 420" role="img" aria-label="Call flow for one invoke: from tflm_wrapper_infer down through Invoke, the graph loop, the fully connected kernel, the ESP-NN per-channel function and the filter-sum pass">
+  <text x="20" y="24" font-size="16" font-weight="600">Call flow of one invoke, with the file for each step</text>
+  <rect class="dg-box" x="20" y="40" width="420" height="36" rx="5"/><text x="30" y="63" font-size="12" font-weight="600">tflm_wrapper_infer()</text><text x="450" y="63" font-size="11" class="dg-small">tflm_wrapper.cc:187</text>
+  <rect class="dg-box" x="20" y="86" width="420" height="36" rx="5"/><text x="30" y="109" font-size="12" font-weight="600">MicroInterpreter::Invoke()</text><text x="450" y="109" font-size="11" class="dg-small">micro_interpreter.cc:283</text>
+  <rect class="dg-box" x="20" y="132" width="420" height="36" rx="5"/><text x="30" y="155" font-size="12" font-weight="600">MicroInterpreterGraph::InvokeSubgraph()</text><text x="450" y="155" font-size="11" class="dg-small">micro_interpreter_graph.cc:245</text>
+  <rect class="dg-box" x="20" y="178" width="420" height="36" rx="5"/><text x="30" y="201" font-size="12" font-weight="600">registration-&gt;invoke (per operator)</text><text x="450" y="201" font-size="11" class="dg-small">once per operator</text>
+  <rect class="dg-accent" x="20" y="224" width="420" height="36" rx="5"/><text x="30" y="247" font-size="12" font-weight="600">FullyConnectedEval()</text><text x="450" y="247" font-size="11" class="dg-small">esp_nn/fully_connected.cc:99, per-channel branch 156</text>
+  <rect class="dg-accent" x="20" y="270" width="420" height="36" rx="5"/><text x="30" y="293" font-size="12" font-weight="600">esp_nn_fully_connected_per_ch_s8()</text><text x="450" y="293" font-size="11" class="dg-small">esp_nn_fully_connected_esp32s3.c:134</text>
+  <rect class="dg-warn" x="20" y="316" width="420" height="36" rx="5"/><text x="30" y="339" font-size="12" font-weight="600">filter-sum pass when input offset is not zero</text><text x="450" y="339" font-size="11" class="dg-small">esp32s3.c:150, every window</text>
+  <rect class="dg-box" x="20" y="362" width="420" height="36" rx="5"/><text x="30" y="385" font-size="12" font-weight="600">dot product, scalar remainder, requantise</text><text x="450" y="385" font-size="11" class="dg-small">then ResetTempAllocations and the next operator</text>
+  <line class="dg-line" x1="230" y1="76" x2="230" y2="84" marker-end="url(#dgArrowC)"/>
+  <line class="dg-line" x1="230" y1="122" x2="230" y2="130" marker-end="url(#dgArrowC)"/>
+  <line class="dg-line" x1="230" y1="168" x2="230" y2="176" marker-end="url(#dgArrowC)"/>
+  <line class="dg-line" x1="230" y1="214" x2="230" y2="222" marker-end="url(#dgArrowC)"/>
+  <line class="dg-line" x1="230" y1="260" x2="230" y2="268" marker-end="url(#dgArrowC)"/>
+  <line class="dg-line" x1="230" y1="306" x2="230" y2="314" marker-end="url(#dgArrowC)"/>
+  <line class="dg-line" x1="230" y1="352" x2="230" y2="360" marker-end="url(#dgArrowC)"/>
+  <defs><marker id="dgArrowC" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#5c6b7a"/></marker></defs>
+</svg>
+    <figcaption>Figure 7. The call chain for one fully connected layer. The shaded steps are the kernel branch our layer takes; the warning step is the cost the zero point creates.</figcaption>
+    </figure>
+    <h3>How we fixed it and re-certified</h3>
+    <p>Production timing is taken with the profiler off; the profiling build is used only to attribute time. The production median stays at 11.3 to 11.5 ms, as reported in the timing lesson.</p>
+    <h3>What the next project can reuse</h3>
+    <p>Profile to find the layer that does the arithmetic, then measure production without the profiler. Clear the event buffer every time.</p>
+    <div class="lesson-callout"><p><strong>Take home.</strong> Time follows the multiply-accumulate count. Look at the layer that does the arithmetic first.</p></div>
+    <h2>B3. The kernel, and the zero point it decides</h2>
+    <h3>What we designed</h3>
+    <p>The optimised kernel (ESP-NN) on, the weights in PSRAM, and an input zero point of minus 13 chosen by the calibration for accuracy. The kernel was expected to be the speed lever.</p>
+    <h3>What tracing taught us</h3>
+    <ul>
+      <li><strong>Per-channel weights select the branch.</strong> One scale per output channel, zero points 0, so the per-channel kernel runs.</li>
+      <li><strong>The fast path has three conditions.</strong> Filter offset zero, row length at least 16, and a 16-byte aligned input. Our layer meets all three.</li>
+      <li><strong>The input zero point adds a pass.</strong> Minus 13 gives an input offset of 13, so the kernel sums every filter row on every window: about 250,000 byte reads per inference.</li>
+      <li><strong>Measured earlier:</strong> the filter-sum pass costs about 6.9 ms of the 11.15 ms first layer. With the input offset at zero, the layer's PSRAM weight reads take about 4.2 ms.</li>
+      <li><strong>The zero point 0 option was rejected.</strong> It skips the pass, but gave 13 false commands in ten minutes of silence.</li>
+    </ul>
+    <figure class="lesson-figure">
+<svg viewBox="0 0 760 430" role="img" aria-label="Decision path for the ESP32-S3 kernel: filter offset zero, row length at least 16, input 16-byte aligned, then the input-offset filter-sum pass, then the dot product with a 14-value scalar remainder; the other branch falls back to the s16 assembly">
+  <defs><marker id="dgArrowD" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#5c6b7a"/></marker></defs>
+  <text x="20" y="24" font-size="16" font-weight="600">The ESP32-S3 kernel path for our layer</text>
+  <rect class="dg-box" x="250" y="40" width="260" height="46" rx="6"/>
+  <text x="380" y="68" font-size="13" text-anchor="middle" font-weight="600">Per-channel call, layer 1</text>
+  <line class="dg-line" x1="380" y1="86" x2="380" y2="110" marker-end="url(#dgArrowD)"/>
+  <rect class="dg-box" x="230" y="112" width="300" height="46" rx="6"/>
+  <text x="380" y="132" font-size="12" text-anchor="middle" font-weight="600">Filter offset is zero?</text>
+  <text x="380" y="150" font-size="11" text-anchor="middle">ours: yes (weights are zero point 0)</text>
+  <line class="dg-line" x1="380" y1="158" x2="380" y2="182" marker-end="url(#dgArrowD)"/>
+  <rect class="dg-box" x="230" y="184" width="300" height="46" rx="6"/>
+  <text x="380" y="204" font-size="12" text-anchor="middle" font-weight="600">Row length at least 16?</text>
+  <text x="380" y="222" font-size="11" text-anchor="middle">ours: 1,950, yes</text>
+  <line class="dg-line" x1="380" y1="230" x2="380" y2="254" marker-end="url(#dgArrowD)"/>
+  <rect class="dg-box" x="230" y="256" width="300" height="46" rx="6"/>
+  <text x="380" y="276" font-size="12" text-anchor="middle" font-weight="600">Input 16-byte aligned?</text>
+  <text x="380" y="294" font-size="11" text-anchor="middle">ours: yes, arena aligns to 16</text>
+  <line class="dg-line" x1="380" y1="302" x2="380" y2="326" marker-end="url(#dgArrowD)"/>
+  <rect class="dg-warn" x="200" y="328" width="360" height="56" rx="6"/>
+  <text x="380" y="350" font-size="12" text-anchor="middle" font-weight="600">Input offset not zero: sum every filter row</text>
+  <text x="380" y="370" font-size="11" text-anchor="middle">ours: input offset 13, so this runs on every window</text>
+  <line class="dg-line" x1="380" y1="384" x2="380" y2="404" marker-end="url(#dgArrowD)"/>
+  <text x="380" y="422" font-size="12" text-anchor="middle">Dot product in 16-value blocks, then 14 scalar values per channel</text>
+  <rect class="dg-box" x="30" y="112" width="180" height="46" rx="6" stroke-dasharray="5 4"/>
+  <text x="120" y="132" font-size="12" text-anchor="middle">Any "no" above</text>
+  <text x="120" y="150" font-size="11" text-anchor="middle">goes to the s16 fallback</text>
+  <line class="dg-line" x1="210" y1="135" x2="228" y2="135" stroke-dasharray="4 3"/>
+  <rect class="dg-box" x="570" y="112" width="170" height="46" rx="6"/>
+  <text x="655" y="132" font-size="12" text-anchor="middle">Input offset zero</text>
+  <text x="655" y="150" font-size="11" text-anchor="middle">skips the pass (faster, but not our model)</text>
+</svg>
+    <figcaption>Figure 8. The branch our layer takes, marked with the values in the production build. The shaded step is the cost that the zero point creates.</figcaption>
+    </figure>
+    <h3>How we fixed it and re-certified</h3>
+    <p>The zero point stays at minus 13. The pass is accepted as the price of calibration, and the production timing runs stay within the limits.</p>
+    <h3>What the next project can reuse</h3>
+    <p>Before choosing a zero point, check the kernel's fast-path conditions for every layer. Accuracy and speed can pull the zero point in opposite directions.</p>
+    <div class="lesson-callout"><p><strong>Take home.</strong> A zero point is a speed decision as well as an accuracy decision. Choose it with both in view.</p></div>
+    <h2>B4. Power-off: what happens today</h2>
+    <p>The firmware has no shutdown sequence. Power is removed and nothing is flushed or saved; the model copy in PSRAM is recreated at the next boot. The steps a shutdown would need are listed as proposed, not implemented.</p>
+    <figure class="lesson-figure">
+<svg viewBox="0 0 760 366" role="img" aria-label="Power-off: the firmware has no shutdown path; power is removed; proposed steps are marked">
+  <defs><marker id="sa_63943" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#5c6b7a"/></marker></defs>
+  <text x="20" y="24" font-size="16" font-weight="600">Power-off: what the firmware does today</text>
+  <rect class="dg-box" x="8.0" y="50" width="124" height="40" rx="6"/>
+  <text x="70.0" y="74" font-size="12" text-anchor="middle" font-weight="600">app_main</text>
+  <line x1="70.0" y1="90" x2="70.0" y2="352" stroke="#9aa8b5" stroke-dasharray="4 4"/>
+  <rect class="dg-box" x="163.0" y="50" width="124" height="40" rx="6"/>
+  <text x="225.0" y="74" font-size="12" text-anchor="middle" font-weight="600">capture</text>
+  <line x1="225.0" y1="90" x2="225.0" y2="352" stroke="#9aa8b5" stroke-dasharray="4 4"/>
+  <rect class="dg-box" x="318.0" y="50" width="124" height="40" rx="6"/>
+  <text x="380.0" y="74" font-size="12" text-anchor="middle" font-weight="600">inference</text>
+  <line x1="380.0" y1="90" x2="380.0" y2="352" stroke="#9aa8b5" stroke-dasharray="4 4"/>
+  <rect class="dg-box" x="473.0" y="50" width="124" height="40" rx="6"/>
+  <text x="535.0" y="74" font-size="12" text-anchor="middle" font-weight="600">TFLM</text>
+  <line x1="535.0" y1="90" x2="535.0" y2="352" stroke="#9aa8b5" stroke-dasharray="4 4"/>
+  <rect class="dg-box" x="628.0" y="50" width="124" height="40" rx="6"/>
+  <text x="690.0" y="74" font-size="12" text-anchor="middle" font-weight="600">hardware</text>
+  <line x1="690.0" y1="90" x2="690.0" y2="352" stroke="#9aa8b5" stroke-dasharray="4 4"/>
+  <line x1="70.0" y1="116" x2="690.0" y2="116" stroke="#5c6b7a" stroke-width="1.6" marker-end="url(#sa_63943)"/>
+  <text x="380.0" y="110" font-size="11" text-anchor="middle">power removed</text>
+  <text x="225.0" y="164" font-size="11" text-anchor="middle" class="dg-small">no shutdown call in the firmware: nothing is stopped or flushed</text>
+  <text x="380.0" y="208" font-size="11" text-anchor="middle" class="dg-small">proposed (not implemented): gate windows, drain queues, return slots</text>
+  <text x="380.0" y="252" font-size="11" text-anchor="middle" class="dg-small">proposed: no TFLM teardown exists; reset only by reboot</text>
+  <text x="225.0" y="296" font-size="11" text-anchor="middle" class="dg-small">proposed: stop capture, deinit codec and I2S</text>
+</svg>
+    <figcaption>Figure 9. Today the device stops only when power is removed. The proposed steps are not in the firmware.</figcaption>
+    </figure>
+    <h2>B5. What is not yet verified</h2>
+    <ul>
+      <li><strong>The source says which branch runs.</strong> It does not show that the branch runs on the device with the production build. That is the on-board check.</li>
+      <li><strong>Three things are not dumped:</strong> the per-tensor offsets in the arena, the fast-path check on the device, and the production-build overhead outside the operators (measured only on the profiling build).</li>
+      <li><strong>The second stage is not traced</strong> in the same depth.</li>
+    </ul>
+    <p>Both checks are planned. Neither is done. Do not describe them as measured.</p>
+    <h2>B6. Common errors, and what they tell you</h2>
+    <div class="table-scroll"><table>
+      <tr><th>Message or symptom</th><th>Usual cause</th><th>First check</th></tr>
+      <tr><td>Schema mismatch at load</td><td>Converter and runtime disagree on the schema</td><td>Model schema versus TFLITE_SCHEMA_VERSION (A6)</td></tr>
+      <tr><td>AllocateTensors() fails</td><td>Arena too small, or an operator not registered</td><td>Arena used and reserved; the resolver list</td></tr>
+      <tr><td>Operator fails at Invoke</td><td>Kernel error, or a shape or quantisation mismatch</td><td>The operator name in the log; tensor shapes and types</td></tr>
+      <tr><td>Output uniform, or always the same class</td><td>Input quantisation wrong, or a failed self-test that was not checked</td><td>Input scale and zero point at boot; the self-test result</td></tr>
+      <tr><td>Correct on the PC, wrong on the device</td><td>A runtime path or quantisation difference</td><td>Parity test on the same input; the kernel branch</td></tr>
+      <tr><td>Slower than expected</td><td>Weights in slow memory, or the wrong kernel path</td><td>Weight placement; the profiler; the symbols in the ELF</td></tr>
+    </table></div>
+
+    <h2 class="part">Part C. Upgrades and bug fixes</h2>
+    <h2>C1. When to move to a new TFLM version</h2>
+    <p>Do not upgrade for its own sake. Move to a new version when one of these is true:</p>
+    <ul>
+      <li><strong>A bug fix touches an operator you use</strong> (fully connected, softmax) or the interpreter path you rely on.</li>
+      <li><strong>A security or memory-safety fix</strong> applies, even if you are not yet affected.</li>
+      <li><strong>You need ESP-IDF 5.x features</strong> or a newer ESP-IDF is required by the rest of your stack.</li>
+      <li><strong>The converter writes a newer schema</strong> that the pinned runtime cannot read (the boot check will tell you).</li>
+      <li><strong>You need an operator the model does not use yet</strong> or a kernel optimisation for your chip.</li>
+      <li><strong>A performance change</strong> is measured on your own model, not only on the release notes.</li>
+    </ul>
+    <h2>C2. Where to check for bug fixes and releases</h2>
+    <div class="table-scroll"><table>
+      <tr><th>Source</th><th>What to look at</th><th>Why</th></tr>
+      <tr><td>Espressif port: <code>github.com/espressif/esp-tflite-micro</code></td><td>Releases, tags and commit history since 1.3.5; the <code>idf_component.yml</code> version in each release</td><td>The code your build actually uses</td></tr>
+      <tr><td>Espressif Component Registry</td><td>The version list for <code>espressif/esp-tflite-micro</code> and <code>espressif/esp-nn</code></td><td>Shows which versions exist and what IDF they target</td></tr>
+      <tr><td>Upstream TFLM: <code>github.com/tensorflow/tflite-micro</code></td><td>Commit history and issues, filtered by the operators you use (fully connected, softmax, quantize, dequantize)</td><td>Fixes that the port has not yet picked up</td></tr>
+      <tr><td>ESP-NN: <code>github.com/espressif/esp-nn</code></td><td>Releases and the fully connected and softmax kernels</td><td>The optimised kernels, which are separate from TFLM</td></tr>
+      <tr><td>ESP-IDF release notes</td><td>The release notes of the IDF version you use</td><td>Build and driver changes that affect the component</td></tr>
+      <tr><td>Your own repository</td><td>The diff of <code>dependencies.lock</code> and the firmware's test results</td><td>Shows exactly what changed in your build</td></tr>
+    </table></div>
+    <p><strong>A note on checking.</strong> Check the commit SHA recorded in <code>idf_component.yml</code>, not only the version number. A version can be re-published, and the SHA tells you which code was built.</p>
+    <h2>C3. How to upgrade safely</h2>
+    <ol>
+      <li>Create a branch. Change the version in the component manager, not by copying files.</li>
+      <li>Build, and check the arena size and the operator registrations in the boot log.</li>
+      <li>Re-run the host-target parity test with the same golden vectors. Compare outputs, not only the class.</li>
+      <li>Run the silence test and the speech test with the same protocol as before.</li>
+      <li>Confirm the boot self-test passes, and that the schema check still matches the model file (A6).</li>
+      <li>Record the old and new versions, the commit SHA, the test results and any change in timing in the project register.</li>
+    </ol>
+    <h2 class="part">Part D. Porting and portability</h2>
+    <h2>D1. From ESP32-S3 to another MCU: what changes, layer by layer</h2>
+    <p>Moving from the ESP32-S3 to a different MCU, for example the STM32N6 from STMicroelectronics, is a change of many layers at once. Each row below is a question to answer before you start. Check every hardware fact against the datasheet and the vendor documentation for the exact part, because these families change.</p>
+    <div class="table-scroll"><table>
+      <tr><th>Layer</th><th>On ESP32-S3 (this project)</th><th>On a different MCU (to check)</th><th>TFLM-specific consequence</th></tr>
+      <tr><td>CPU and instruction set</td><td>Xtensa LX7, dual core, 240 MHz</td><td>Arm Cortex-M class with DSP or vector extensions (for example Helium on Cortex-M55)</td><td>The kernel set and the build flags change. Re-measure every kernel</td></tr>
+      <tr><td>Toolchain and build</td><td>ESP-IDF, CMake, PlatformIO</td><td>Vendor IDE or CMake with an Arm GCC toolchain</td><td>The TFLM component build changes. The ESP-IDF component manager does not apply</td></tr>
+      <tr><td>Runtime source</td><td>esp-tflite-micro 1.3.5 (Espressif port)</td><td>Upstream TFLM, or the vendor's packaged TFLM</td><td>Re-check the schema and the operator list against the new source</td></tr>
+      <tr><td>Optimised kernels</td><td>ESP-NN (Xtensa)</td><td>CMSIS-NN (Arm), or the vendor's neural accelerator path</td><td>Fast-path conditions differ. The filter-sum pass and alignment rules must be re-verified</td></tr>
+      <tr><td>NPU or accelerator</td><td>None used</td><td>Some MCUs have an NPU; its path needs a separate converter and runtime</td><td>An NPU changes the whole pipeline (see D3). Do not assume TFLM alone</td></tr>
+      <tr><td>Memory</td><td>Internal SRAM plus 8 MB PSRAM (octal); model copied to PSRAM at boot</td><td>Different internal SRAM size; external memory may be memory-mapped, not a plain RAM</td><td>The arena must fit internal SRAM. The copy-to-PSRAM design may not apply; the weight placement must be re-measured</td></tr>
+      <tr><td>RTOS and tasks</td><td>FreeRTOS in ESP-IDF; tasks pinned to cores</td><td>FreeRTOS or another RTOS; often a single core</td><td>Core pinning calls do not carry over. Re-check priorities and stacks</td></tr>
+      <tr><td>Watchdog</td><td><code>esp_task_wdt</code> per task</td><td>Hardware watchdog APIs of the vendor HAL</td><td>The self-test and fault paths stay, but the calls change</td></tr>
+      <tr><td>Audio and drivers</td><td>ES7210 codec over I2C, I2S with esp_codec_dev</td><td>A different codec and driver stack</td><td>The front end changes; the feature and inference layers do not</td></tr>
+      <tr><td>Timing</td><td><code>esp_timer_get_time()</code> for profiling</td><td>A cycle counter (for example the DWT cycle counter)</td><td>The profiler clock changes. Re-calibrate the timing</td></tr>
+      <tr><td>Boot and image</td><td>ESP-IDF bootloader; flash-size header (a past issue)</td><td>The vendor bootloader and image format</td><td>Model placement and the image checks change</td></tr>
+    </table></div>
+    <h2>D2. A porting checklist, from the TFLM point of view</h2>
+    <ol>
+      <li><strong>Runtime and version.</strong> Choose the runtime source and version (A5). Confirm the schema of your model file matches (A6).</li>
+      <li><strong>Operators.</strong> Confirm every operator in table A3 has a kernel on the new target. Remove the unused registrations to save code.</li>
+      <li><strong>Kernels.</strong> Choose the kernel set for the new CPU. Check its fast-path conditions with the same questions as in B3: filter offset, row length, alignment, and any per-call passes.</li>
+      <li><strong>Memory.</strong> Measure the arena on the target. Confirm it fits internal SRAM. Decide where the weights live and whether they are copied, memory-mapped or read in place.</li>
+      <li><strong>Quantisation.</strong> Confirm the input and output scales and zero points on the new target. A different runtime may choose a different convention; check each tensor.</li>
+      <li><strong>Parity.</strong> Run the same golden vectors on the new target. Accept the port only when outputs match within the agreed tolerance.</li>
+      <li><strong>Timing.</strong> Measure the worst window, not only the median, and use the same deadline as before.</li>
+      <li><strong>Self-test and faults.</strong> Keep the boot self-test and the fault paths. Re-check the margin rule on the new target.</li>
+      <li><strong>Build flags.</strong> Set the CPU and floating-point flags for the new core. Check the symbols that are linked, as in B3.</li>
+    </ol>
+    <h2>D3. Keeping the application independent of the runtime</h2>
+    <p>Yes, this is feasible, and it is the design to aim for if the project may use TFLM, PyTorch (for example ExecuTorch) or ONNX later. The idea is to make the runtime a <strong>backend behind a small contract</strong>. The application and the inference service talk only to the contract, and each runtime has its own adapter.</p>
+    <figure class="lesson-figure">
+<svg viewBox="0 0 760 390" role="img" aria-label="Portable design: the application and inference service talk to one backend contract; three backends implement it, each with its own runtime and kernels; a neutral model package feeds all of them">
+  <text x="20" y="24" font-size="16" font-weight="600">A portable layout: one contract, several runtimes</text>
+  <rect class="dg-box" x="20" y="40" width="720" height="40" rx="6"/>
+  <text x="380" y="65" font-size="13" text-anchor="middle" font-weight="600">Application: router, events, product logic (no runtime types)</text>
+  <rect class="dg-box" x="20" y="92" width="720" height="40" rx="6"/>
+  <text x="380" y="117" font-size="13" text-anchor="middle" font-weight="600">Inference service: windows, queues, self-test, faults (generic)</text>
+  <rect class="dg-accent" x="20" y="144" width="720" height="44" rx="6"/>
+  <text x="380" y="171" font-size="13" text-anchor="middle" font-weight="600">Backend contract: query_memory, load, run, release (inference_backend.h)</text>
+  <line class="dg-line" x1="140" y1="188" x2="140" y2="212"/>
+  <line class="dg-line" x1="380" y1="188" x2="380" y2="212"/>
+  <line class="dg-line" x1="620" y1="188" x2="620" y2="212"/>
+  <rect class="dg-box" x="20" y="214" width="230" height="78" rx="6"/>
+  <text x="135" y="238" font-size="12" text-anchor="middle" font-weight="600">backend_tflm (this project)</text>
+  <text x="135" y="258" font-size="11" text-anchor="middle">TFLM interpreter, arena</text>
+  <text x="135" y="276" font-size="11" text-anchor="middle">ESP-NN or reference kernels</text>
+  <rect class="dg-box" x="265" y="214" width="230" height="78" rx="6" stroke-dasharray="5 4"/>
+  <text x="380" y="238" font-size="12" text-anchor="middle" font-weight="600">backend_executorch (future)</text>
+  <text x="380" y="258" font-size="11" text-anchor="middle">ExecuTorch runtime, memory plan</text>
+  <text x="380" y="276" font-size="11" text-anchor="middle">delegate or CMSIS-NN backend</text>
+  <rect class="dg-box" x="510" y="214" width="230" height="78" rx="6" stroke-dasharray="5 4"/>
+  <text x="625" y="238" font-size="12" text-anchor="middle" font-weight="600">backend_onnx (future)</text>
+  <text x="625" y="258" font-size="11" text-anchor="middle">ONNX runtime or vendor tool</text>
+  <text x="625" y="276" font-size="11" text-anchor="middle">vendor kernels</text>
+  <line class="dg-line" x1="380" y1="292" x2="380" y2="312"/>
+  <rect class="dg-warn" x="20" y="314" width="720" height="40" rx="6"/>
+  <text x="380" y="339" font-size="13" text-anchor="middle" font-weight="600">Neutral model package: model binary, manifest (shapes, scales, zero points, classes), SHA-256</text>
+  <text x="20" y="380" font-size="12" class="dg-small">Solid: built now. Dashed: possible later. The shaded contract is the only thing the application depends on.</text>
+</svg>
+    <figcaption>Figure 10. One contract, several backends. Swapping the runtime changes one adapter and its model converter, not the application.</figcaption>
+    </figure>
+    <h3>What the contract must contain</h3>
+    <ul>
+      <li><strong>Model description</strong>: name, version, hash of the model package, and the number of classes. These do not depend on the runtime.</li>
+      <li><strong>Tensor contract</strong>: input shape, input type, scale and zero point; output shape and type. The same values must be produced by every converter, from a manifest, not from the runtime.</li>
+      <li><strong>Memory query</strong>: the bytes the backend needs for a given model, before the model is loaded. This lets the service budget memory for any runtime.</li>
+      <li><strong>Lifecycle</strong>: load, run, and release. Load fails cleanly when the model is not supported; the error names the operator or the schema.</li>
+      <li><strong>Run</strong>: set the input, run once, read the output and the time. No backend-specific types cross the contract.</li>
+      <li><strong>Support report</strong>: at load, the backend states which operators it supports, so an unsupported model is rejected at boot, not at run time.</li>
+    </ul>
+    <h3>Sketch of the contract (C)</h3>
+    <pre><code class="lesson-flow">/* inference_backend.h: the only header the inference service includes. */
+typedef struct {
+    const char   *name;            /* "kws_stage1" */
+    uint32_t      version;         /* model version of record */
+    uint8_t       sha256[32];      /* hash of the model package */
+    uint16_t      input_len;       /* 1950 */
+    int8_t        input_zero_point;
+    float         input_scale;
+    uint8_t       num_classes;     /* 13 */
+} infer_model_desc_t;
+
+typedef struct infer_backend {
+    /* Bytes needed for this model on this backend, before loading. */
+    esp_err_t (*query_memory)(const void *model, size_t len, size_t *bytes_needed);
+    /* Load and plan. Reports unsupported operators or schema mismatch. */
+    esp_err_t (*load)(void *ctx, const void *model, size_t len, infer_model_desc_t *out);
+    /* Run one window; the backend writes its time in microseconds. */
+    esp_err_t (*run)(void *ctx, const int8_t *in, size_t in_len,
+                     int8_t *scores, size_t n_scores, uint32_t *infer_us);
+    void      (*release)(void *ctx);
+    void      *ctx;
+} infer_backend_t;
+
+/* Backends: backend_tflm.c (wraps tflm_wrapper), backend_executorch.cc, backend_onnx.c. */</code></pre>    <h3>What is generic, and what stays runtime-specific</h3>
+    <div class="table-scroll"><table>
+      <tr><th>Generic (one copy for all backends)</th><th>Runtime-specific (one adapter each)</th></tr>
+      <tr><td>Queues, frame pool, windows, drop counts, fault flag</td><td>Model loading and the memory planner</td></tr>
+      <tr><td>Boot self-test logic (expects silence with a clear margin)</td><td>Operator registration and kernels</td></tr>
+      <tr><td>Router, thresholds, stale latch, events</td><td>Kernel fast-path conditions and their checks</td></tr>
+      <tr><td>Parity harness and golden-vector comparison</td><td>Quantisation conventions of the converter, if they differ</td></tr>
+      <tr><td>Timing and the deadline rule</td><td>Profiler implementation</td></tr>
+    </table></div>
+    <h3>What the contract does not hide, and why that is correct</h3>
+    <ul>
+      <li><strong>Performance differs.</strong> A contract makes the code portable, not the speed. Each backend must be measured separately (PoC 5 does this for TFLM and ESP-DL).</li>
+      <li><strong>Memory models differ.</strong> TFLM needs a fixed arena at load. Another runtime may plan differently. The <code>query_memory</code> call is the honest common ground; it is not identical across runtimes.</li>
+      <li><strong>Quantisation may differ.</strong> The contract carries scales and zero points, but the converter decides them. A new converter needs the same golden-vector test.</li>
+      <li><strong>Errors differ.</strong> Map each backend's errors to one small set (schema, unsupported operator, memory, invoke failure) so the service reports them the same way.</li>
+    </ul>
+    <h3>How to move the current code toward this design</h3>
+    <ol>
+      <li>The inference service already calls only <code>tflm_wrapper_*</code> functions. Rename them to the contract names, and move the TFLM-specific code into <code>backend_tflm.cc</code>.</li>
+      <li>Remove the config fields that are not read (section B1 and the API note in the reference). Replace them with the contract's <code>query_memory</code> result.</li>
+      <li>Move the model description out of the C header into a generated manifest, shared by every converter.</li>
+      <li>Keep the parity harness unchanged. It already compares outputs, which is what a second backend needs.</li>
+    </ol>
+    <div class="lesson-callout"><p><strong>Feasibility, stated plainly.</strong> The contract is feasible for the tensor-level behaviour: shapes, types, scales, zero points, classes, and the run call. It is not feasible to make two runtimes use the same memory or the same kernels. Design for that difference, and measure each backend.</p></div>
+    <h2 class="part">Part E. Debugging in this project</h2>
+    <p>This part is a working record. It shows how we measured the burden on the other tasks, how we would catch a hang inside the runtime, and the practical problems we caught and fixed. Each claim names the evidence file, so you can check it.</p>
+
+    <h2>E1. The burden on the other RTOS tasks, and how we validated it</h2>
+    <h3>Method</h3>
+    <p>The firmware has a KPI reporter in its development builds (<code>components/kpi/kpi.c</code>). It samples the run-time statistics of every FreeRTOS task, the stack high-water mark of each task, and the heap at named checkpoints. The production build does not include it, so product monitoring is an open item (section E5). Each measurement is a fixed-length run (60 to 120 seconds) on a named build, and the log keeps the build name.</p>
+    <h3>What the speech run shows (flash-weights build, 27 November)</h3>
+    <div class="table-scroll"><table>
+      <tr><th>Task</th><th>Core</th><th>CPU, average</th><th>CPU, max</th><th>Stack allocated</th><th>Stack used at most</th><th>Stack free at least</th></tr>
+      <tr><td>inference</td><td>1</td><td>20.7%</td><td>26.2%</td><td>8,192 B</td><td>2,456 B</td><td>5,736 B</td></tr>
+      <tr><td>features_pipe</td><td>1</td><td>1.5%</td><td>6.8%</td><td>8,192 B</td><td>2,112 B</td><td>6,080 B</td></tr>
+      <tr><td>i2s_capture</td><td>0</td><td>0.9%</td><td>1.5%</td><td>4,096 B</td><td>2,172 B (53%)</td><td>1,924 B</td></tr>
+      <tr><td>kpi reporter</td><td>0</td><td>3.7%</td><td>4.3%</td><td>4,096 B</td><td>n/a</td><td>1,952 B</td></tr>
+      <tr><td>IDLE0 / IDLE1</td><td>0 / 1</td><td>49.4% / 31.8%</td><td>51.1% / 33.9%</td><td>n/a</td><td>n/a</td><td>n/a</td></tr>
+    </table></div>
+    <h3>What the production build shows (PSRAM weights, soak log)</h3>
+    <p>The inference task averaged 8.95% of the processor, with a maximum of 11.95%. Its stack used at most 2,460 bytes of 8,192. These come from the 30-minute soak capture, so they are the longest run this build has had.</p>
+    <h3>What this validates, and what it does not</h3>
+    <ul>
+      <li><strong>Headroom is real.</strong> Core 1 idles about 32% on average even in the flash-weights build, so the features and inference tasks share the core without starving each other. The idle time is the margin; check its minimum, not only its average.</li>
+      <li><strong>Stacks are sized by measurement, not by guess.</strong> The capture task is the tightest (53% used). Its margin is the first number to re-check after any change to the capture code.</li>
+      <li><strong>Average CPU hides the worst case.</strong> The inference task averaged 20.7% in one build and peaked at 26.2%. Judge a task by its maximum over a long run, and by the deadline it must meet.</li>
+      <li><strong>Not validated.</strong> The per-task CPU figures come from development builds. The product build has no monitor, and the other tasks were not measured under a deliberate overload in the product build. The overload test (section E2) is the closest evidence.</li>
+    </ul>
+    <h3>How we validated the queue side of the burden</h3>
+    <p>A stall was injected in the consumer for 6 seconds in a test build. The queue dropped windows, and after 20 consecutive drops the fault flag was raised and logged (<code>d2_saturation2.log</code>: <em>FAULT: 20 consecutive window drops</em>). The window count recovered after the stall. This shows that a slow consumer is detected by the queue, not only by the watchdog.</p>
+
+    <h2>E2. Catching a hang or an infinite loop in TFLM</h2>
+    <p>A TFLM <code>Invoke</code> has no unbounded loop in its own code. The graph loop runs over a fixed list of operators (<code>micro_interpreter_graph.cc:245</code>), and each kernel loops over tensor dimensions that were fixed at planning. So an apparent infinite loop usually means one of three things: a model or arena whose shapes do not match the code, memory corrupted by another task, or a task that is blocked, not running. The detection ladder below shows what the firmware has for each.</p>
+    <figure class="lesson-figure">
+<svg viewBox="0 0 760 200" role="img" aria-label="Detection ladder: boot self-test instantly, queue fault after about 2 seconds, task watchdog logs after 5 seconds without reset, and no hardware reset configured">
+  <text x="20" y="24" font-size="16" font-weight="600">Detection ladder: how a fault is noticed in this firmware</text>
+  <rect class="dg-accent" x="20" y="44" width="170" height="70" rx="6"/>
+  <text x="105" y="70" font-size="13" text-anchor="middle" font-weight="600">Boot self-test</text>
+  <text x="105" y="90" font-size="11" text-anchor="middle">at start, before windows</text>
+  <rect class="dg-box" x="200" y="44" width="170" height="70" rx="6"/>
+  <text x="285" y="70" font-size="13" text-anchor="middle" font-weight="600">Queue fault</text>
+  <text x="285" y="90" font-size="11" text-anchor="middle">20 drops, about 2 s</text>
+  <rect class="dg-box" x="380" y="44" width="170" height="70" rx="6"/>
+  <text x="465" y="70" font-size="13" text-anchor="middle" font-weight="600">Task watchdog</text>
+  <text x="465" y="90" font-size="11" text-anchor="middle">5 s, logs only (no panic)</text>
+  <rect class="dg-warn" x="560" y="44" width="180" height="70" rx="6"/>
+  <text x="650" y="70" font-size="13" text-anchor="middle" font-weight="600">Reset</text>
+  <text x="650" y="90" font-size="11" text-anchor="middle">not configured in production</text>
+  <text x="20" y="150" font-size="12">Each rung catches a different failure. Only the first two are verified on the board. The watchdog rung is configured but its firing was not shown in the logs we kept.</text>
+  <text x="20" y="172" font-size="12" class="dg-small">Watchdog settings: main.c (TASK_WDT_TIMEOUT_MS 5000), sdkconfig (panic not set).</text>
+</svg>
+    <figcaption>Figure 11. Detection ladder. Read it as: what notices the fault, how quickly, and what the device does next.</figcaption>
+    </figure>
+
+    <h3>What we have, and what we verified</h3>
+    <ul>
+      <li><strong>Boot self-test.</strong> A tie or a uniform output fails the boot. Verified (RCA-025).</li>
+      <li><strong>Queue fault.</strong> 20 consecutive drops, about 2 seconds, raise a fault. Verified by the stall test.</li>
+      <li><strong>Task watchdog.</strong> The inference, features and capture tasks subscribe and reset the watchdog at the end of each loop (<code>inference.c:302</code> and <code>:484</code>; <code>features.c:168</code> and <code>:243</code>; <code>audio_pipeline.c:109</code> and <code>:213</code>). The timeout is 5 seconds (<code>main.c:33</code>). Panic is off (<code>sdkconfig</code>), so a timeout logs and does not reset. <strong>Not verified:</strong> the stall test that should have fired it did not show a watchdog message in the log we kept, so we cannot yet show that the watchdog catches a hang.</li>
+    </ul>
+    <h3>The practical procedure to catch a hang inside TFLM</h3>
+    <ol>
+      <li><strong>Build a debug image with the watchdog set to panic.</strong> A hang then reboots the device and prints a backtrace, instead of only logging. Use the same source, with <code>CONFIG_ESP_TASK_WDT_PANIC</code> enabled in a separate build.</li>
+      <li><strong>Decode the backtrace.</strong> Run the monitor with the ESP-IDF decoder so the addresses map to functions and lines. The frame that is still running is the hang.</li>
+      <li><strong>Attach a debugger when it is repeatable.</strong> Use the on-chip debugger or GDB to pause inside <code>Invoke</code> and read the operator index (<code>current_operator_index_</code> in <code>micro_interpreter_graph.cc</code>) and the tensor shapes.</li>
+      <li><strong>Time-box every <code>Invoke</code>.</strong> The firmware already records <code>infer_us</code> for each window. Add a check: if one call exceeds the deadline, log it with the window sequence number. This turns a hang into a dated event in the log.</li>
+      <li><strong>Check the shapes and the arena, not only the code.</strong> A shape mismatch between the model and the code is the usual cause of an apparent loop. The boot log prints the tensor types and quantisation; compare them with the model file (section A3).</li>
+      <li><strong>Use the profiler to see which operator grows.</strong> If one operator's time rises across a run, the problem is in that operator's inputs or memory.</li>
+    </ol>
+    <h3>Gap we would close before a product release</h3>
+    <p>Inject a hang inside <code>Invoke</code> itself, not in the consumer, with the watchdog set to panic. Confirm that the device reboots, logs the backtrace, and comes back healthy. Until then the claim is that the hang is <em>configured for detection</em>, not <em>verified</em>.</p>
+
+    <h2>E3. Practical problems we caught, and how each was fixed</h2>
+    <p>Each row is a real event from this project. The reference column points to the record that holds the evidence. Internal RCA numbers are the project's own log, kept in <code>ESP32S3Korvo_Debugging_Issues_Learnings.html</code>.</p>
+    <div class="table-scroll"><table>
+      <tr><th>What we saw</th><th>How it was caught</th><th>Root cause</th><th>Fix</th><th>Reference</th></tr>
+      <tr><td>Windows dropped silently after an init failure</td><td>Test with the arena deliberately too small</td><td>Capture kept running with no consumer</td><td>Fatal init gate, and a fault flag after sustained drops</td><td>RCA-032</td></tr>
+      <tr><td>A fault that could never fire</td><td>The stall test (D2) produced no FAULT line</td><td>The drop counter was reset before each send, so it never reached 20</td><td>Reset after a successful send</td><td>RCA-032, section 3</td></tr>
+      <tr><td>Self-test passed on a uniform output</td><td>A tie gave the first class by default</td><td>The check treated a tie as a pass</td><td>A clear margin is required</td><td>RCA-025</td></tr>
+      <tr><td>Board boots with the wrong flash size</td><td>The chip reports 16 MB, the bootloader header said 8 MB</td><td>Image header built with the old size</td><td>Header fixed; clean build check still open</td><td>RCA-031</td></tr>
+      <tr><td>ESP-NN slower than the reference kernel</td><td>A/B test in two memory placements</td><td>Flash weight reads and the input-offset pass</td><td>Weights copied to PSRAM at boot; kernel kept</td><td>RCA-028, RCA-029</td></tr>
+      <tr><td>The "ESP-NN off" build still had ESP-NN</td><td>Symbol check of the ELF</td><td>A Kconfig switch cannot disable it; the component adds the define in CMake</td><td>CMake gate in the test build</td><td>RCA-028, first attempt</td></tr>
+      <tr><td>A zero-point patch caused a self-test failure</td><td>Boot self-test failed after the patch</td><td>The patch changed the model bytes; isolation runs (QAT at -13, and PTQ at zero point 0) separated the two causes</td><td>Keep the model as built; change it through the converter, not by patching bytes</td><td>Phase 2 runtime note, section 1</td></tr>
+      <tr><td>Short commands missed</td><td>Per-class score and vote logs</td><td>Stale-latch gap too short for a slow word</td><td>Per-class gap, 300 to 600 ms for volume_up</td><td>RCA-013, RCA-033</td></tr>
+      <tr><td>An analysis disagreed with production</td><td>A log header showed a different input zero point</td><td>The log came from a zero-point-0 test build</td><td>Excluded; the register records the build for every log</td><td>RCA-038 correction</td></tr>
+      <tr><td>Profiler stopped recording events in a loop</td><td>Missing events in the profile</td><td>The event buffer holds 4,096 events and must be cleared before each Invoke</td><td>Clear before each Invoke</td><td>Phase 2 runtime note, section 1</td></tr>
+      <tr><td>Log analysis read garbled text</td><td>Parser output did not match the log</td><td>PowerShell wrote UTF-16 text, not UTF-8</td><td>Capture in UTF-8 (the WSL capture script in the evidence folder)</td><td>Evidence folder, capture script</td></tr>
+      <tr><td>A clean build failed after a cleanup</td><td>Compile error on the model header</td><td>An include was removed by mistake</td><td>Restored; diff before commit</td><td>Baseline work log</td></tr>
+      <tr><td>A call-chain script matched the wrong layer</td><td>Output shapes did not match the expected layer</td><td>Layer picked by name pattern, not by type</td><td>Select the first dense layer by type; check shapes</td><td>Phase 3 calibration scripts</td></tr>
+    </table></div>
+
+    <h2>E4. The debugging playbook, in order</h2>
+    <ol>
+      <li><strong>Confirm the build.</strong> Environment, commit, model header, zero point. Write them in the log header before you analyse anything.</li>
+      <li><strong>Read the boot log.</strong> Model copied, arena used and reserved, tensor types, self-test result. A missing line tells you where the boot stopped.</li>
+      <li><strong>Check the symbols.</strong> <code>xtensa-esp32s3-elf-nm -C firmware.elf | grep esp_nn</code> confirms which kernels are linked. Repeat after every configuration change.</li>
+      <li><strong>Check the tasks.</strong> Read the KPI lines for CPU and stack. A task with little stack margin is the first suspect for a crash.</li>
+      <li><strong>Separate the router from the classifier.</strong> For a missed command, count the windows above threshold. Few votes with a high score points to the router; low scores point to the classifier.</li>
+      <li><strong>Profile, then measure production without the profiler.</strong></li>
+      <li><strong>Change one variable, and re-run the same protocol.</strong></li>
+    </ol>
+    <div class="lesson-callout"><p><strong>Rule from this project.</strong> A result is not a finding until its build, its log and its protocol are all named. Most of the wrong conclusions in this project were a missing build label, not a wrong measurement.</p></div>
+
+    <h2>E5. What we still cannot see in the product</h2>
+    <ul>
+      <li><strong>Memory and CPU in the product build.</strong> The KPI reporter is development-only, so a deployed device prints no memory or CPU lines.</li>
+      <li><strong>Watchdog firing.</strong> Configured, not demonstrated (section E2).</li>
+      <li><strong>Long runs.</strong> The longest timing run is 30 minutes.</li>
+    </ul>
+
+    <h2>Summary</h2>
+    <div class="table-scroll"><table>
+      <tr><th>Question</th><th>Answer for this project</th><th>Basis</th></tr>
+      <tr><td>Which operators does the model use?</td><td>Fully connected (two), softmax. Quantize and dequantize are registered but unused</td><td>Read from the model file</td></tr>
+      <tr><td>Does the resolver register every operator the model uses?</td><td>Yes. Four are registered; the model needs two of them</td><td>Source and model file</td></tr>
+      <tr><td>Does the schema match the converter?</td><td>Yes: file identifier TFL3, schema 3, runtime schema 3, checked at boot</td><td>Model file, source, firmware</td></tr>
+      <tr><td>Which version is adequate?</td><td>TFLM component 1.3.5 with ESP-NN 1.2.3 on ESP-IDF 5.5.0, for schema 3 and these three operators</td><td>Lock file, model file</td></tr>
+      <tr><td>Is the arena measured?</td><td>Total yes (3,904 of 16,384 bytes). Split calculated, not yet dumped</td><td>Boot log; calculation</td></tr>
+      <tr><td>Is the fast path taken on the device?</td><td>Not yet checked on the board</td><td>Not measured</td></tr>
+    </table></div>
+    <div class="lesson-takeaway"><strong>The short version:</strong> a runtime is a contract, a set of operators, and a memory plan. Know which of the three each question is about, and keep the application on the contract, not on the runtime.</div>
+    <div class="lesson-next">
+      <h2>Keep going</h2>
+      <p>Return to the <a href="index.html">lessons</a>, or read <a href="voice-control-08-timing-and-cpu.html">Timing and CPU</a> for the numbers this handbook explains.</p>
+    </div>
+
+
+    <aside class="lesson-callout" aria-labelledby="ctaTitle" style="margin-top:48px;padding:22px 24px">
+      <h2 id="ctaTitle" style="margin-top:0;font-size:1.3rem">Building an embedded ML product?</h2>
+      <p>Edge2XAI works with engineering teams on the parts of an embedded ML product that are hard to get right: memory and resource budgets, model handoff, on-device measurement, and the training that goes with them. It also works with universities on reproducible labs.</p>
+      <p>If you are defining a product, bring its constraints: the chip you are considering, the models, the latency and memory limits. We will tell you what we would measure first, and what would be a reasonable scope.</p>
+      <p style="margin-bottom:0"><a class="btn btn-primary" href="../contact.html">Contact Edge2XAI</a> &nbsp; <a href="mailto:info@edge2xai.com" class="text-link">info@edge2xai.com</a></p>
+    </aside>
+  </article>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="footer-grid">
+      <div>
+        <h2 class="footer-heading">Edge2XAI</h2>
+        <p>Embedded Systems and EdgeAI knowledge, learning, mentorship, academic engagement, and selective technical advisory.</p>
+      </div>
+      <div>
+        <h2 class="footer-heading">Knowledge</h2>
+        <ul>
+          <li><a href="../books.html#publications">Books &amp; Handbooks</a></li>
+          <li><a href="../books.html#audio-package">Packaged Learning</a></li>
+          <li><a href="../books.html#knowledge-base">Engineering Knowledge</a></li>
+          <li><a href="../books.html#guided-learning">Guided Learning</a></li>
+          <li><a href="../training.html">Mentorship</a></li>
+          <li><a href="index.html">Embedded ML Lessons</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2 class="footer-heading">Connect</h2>
+        <ul>
+          <li><a href="mailto:info@edge2xai.com">info@edge2xai.com</a></li>
+          <li><a href="https://www.linkedin.com/in/satheesh-g-40199719/" target="_blank" rel="noopener">LinkedIn</a></li>
+          <li><a href="https://github.com/Edge2XAI/Edge2XAI" target="_blank" rel="noopener">GitHub</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>&copy; 2026 Edge2XAI. All rights reserved.</span>
+      <span>Bridging Embedded Systems and Edge Intelligence</span>
+    </div>
+  </div>
+</footer>
+</body>
+</html>
