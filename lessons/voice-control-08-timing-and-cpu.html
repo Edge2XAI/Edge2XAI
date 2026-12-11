@@ -48,35 +48,81 @@
   <article class="lesson-body">
 
     <div class="lesson-callout">
-      <p><strong>What this article is.</strong> A method for checking whether an inference has enough time, and for reading the timing numbers correctly:</p>
+      <p><strong>What this article is.</strong> A timing study of one inference, set out so that you can reuse the method:</p>
       <ul>
-        <li><strong>A design explanation</strong> of the three timing questions: the deadline, the budget and the worst case.</li>
-        <li><strong>Measured figures</strong> from one voice-command device, each labelled with how it was obtained.</li>
-        <li><strong>A worked calculation</strong> you can repeat for your own model, with no board needed.</li>
+        <li><strong>What we designed</strong>: a deadline, a budget and a worst-case limit, set before measuring.</li>
+        <li><strong>What testing taught us</strong>, stage by stage, including the options that were rejected.</li>
+        <li><strong>How we fixed it and re-certified it</strong>, with the figures for the production build.</li>
+        <li><strong>What the next project can reuse</strong>, and a take-home for each chapter.</li>
       </ul>
-      <p>Where the time goes inside the inference, and why the weights' location matters, is covered in <a href="esp32s3-memory-placement.html">Placing Data on an ESP32-S3</a>. This lesson uses those results and does not repeat them.</p>
+      <p>The device is the voice-command device from the earlier lessons. The method is not tied to it. The lens is the same one used in <a href="voice-control-09-open-problems.html">lesson 9</a>.</p>
     </div>
 
-    <h2>Design thinking: the order of the questions</h2>
-    <p>An inference is not fast or slow on its own. It must finish before the next window arrives. The window cadence and its requirement are set in <a href="voice-control-01-requirements.html">lesson 1</a>. Here the question is how to read the timing numbers once you have them.</p>
-    <ol>
-      <li><strong>What is the deadline?</strong> The period of new input, not the speed you would like. Here it is one window every 100 ms.</li>
-      <li><strong>What is the budget?</strong> The share of the period the inference may use, leaving room for everything else on the same core. The agreed limits for this device were a median under 50 ms for stage 1, and an inference share under 25% of the processor.</li>
-      <li><strong>Which time do you plan for?</strong> The median shows the typical case. The worst time seen in a long run shows whether a rare slow window can break the deadline. Plan for the worst case, not only the median.</li>
-      <li><strong>Which measure is it?</strong> The time of one inference and the CPU share of the inference task are different measures. Report both, and do not expect them to match exactly.</li>
-      <li><strong>Did the output change?</strong> A change that makes the inference faster but changes its scores is a different model. Check the outputs as well as the time.</li>
-    </ol>
+    <figure class="lesson-figure">
+<svg viewBox="0 0 760 150" role="img" aria-label="Six steps: design with a limit, test with a fixed protocol, learn what failed, fix one thing, re-certify with the same protocol, and reuse in the next project">
+  <defs><marker id="dgArrowP9L" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#5c6b7a"/></marker></defs>
+  <rect class="dg-box" x="10" y="40" width="112" height="60" rx="6"/>
+  <text x="66" y="64" font-size="13" text-anchor="middle" font-weight="600">Design</text>
+  <text x="66" y="84" font-size="11" text-anchor="middle">with a limit</text>
+  <rect class="dg-box" x="136" y="40" width="112" height="60" rx="6"/>
+  <text x="192" y="64" font-size="13" text-anchor="middle" font-weight="600">Test</text>
+  <text x="192" y="84" font-size="11" text-anchor="middle">fixed protocol</text>
+  <rect class="dg-warn" x="262" y="40" width="112" height="60" rx="6"/>
+  <text x="318" y="64" font-size="13" text-anchor="middle" font-weight="600">Learn</text>
+  <text x="318" y="84" font-size="11" text-anchor="middle">what failed</text>
+  <rect class="dg-box" x="388" y="40" width="112" height="60" rx="6"/>
+  <text x="444" y="64" font-size="13" text-anchor="middle" font-weight="600">Fix</text>
+  <text x="444" y="84" font-size="11" text-anchor="middle">one thing</text>
+  <rect class="dg-accent" x="514" y="40" width="112" height="60" rx="6"/>
+  <text x="570" y="64" font-size="13" text-anchor="middle" font-weight="600">Re-certify</text>
+  <text x="570" y="84" font-size="11" text-anchor="middle">same protocol</text>
+  <rect class="dg-accent" x="640" y="40" width="112" height="60" rx="6"/>
+  <text x="696" y="64" font-size="13" text-anchor="middle" font-weight="600">Reuse</text>
+  <text x="696" y="84" font-size="11" text-anchor="middle">next project</text>
+  <line class="dg-line" x1="122" y1="70" x2="134" y2="70" marker-end="url(#dgArrowP9L)"/>
+  <line class="dg-line" x1="248" y1="70" x2="260" y2="70" marker-end="url(#dgArrowP9L)"/>
+  <line class="dg-line" x1="374" y1="70" x2="386" y2="70" marker-end="url(#dgArrowP9L)"/>
+  <line class="dg-line" x1="500" y1="70" x2="512" y2="70" marker-end="url(#dgArrowP9L)"/>
+  <line class="dg-line" x1="626" y1="70" x2="638" y2="70" marker-end="url(#dgArrowP9L)"/>
+  <text x="380" y="132" font-size="12" text-anchor="middle" class="dg-small">Every chapter below follows these steps. Where a step is not done yet, the chapter says so.</text>
+</svg>
+    <figcaption>Figure 1. The lens for every chapter: design, test, learn, fix, re-certify, reuse.</figcaption>
+    </figure>
 
-    <h2>Worked example: the production numbers</h2>
-    <p>The production build keeps its weights in PSRAM and runs the optimised kernel. The captures below are the figures that matter for the deadline. The soak maximum is the same one lesson 1 uses in its requirements table.</p>
-    <table class="table-scroll">
-      <tr><th>Capture</th><th>Inferences</th><th>Median</th><th>Worst seen</th><th>How it was obtained</th></tr>
-      <tr><td>Silence, 10 minutes</td><td>about 6,000</td><td>11.4 ms</td><td>11.4 ms</td><td>Measured</td></tr>
-      <tr><td>Speech</td><td>963</td><td>11.5 ms</td><td>13.1 ms</td><td>Measured</td></tr>
-      <tr><td>Soak, 30 minutes</td><td>about 18,500</td><td>11.3 ms</td><td>13.2 ms</td><td>Measured</td></tr>
-    </table>
-    <p>The inference task uses about 9% of the processor, measured, with the weights in PSRAM. With the weights in flash it uses about 20%.</p>
+    <h2>1. The deadline and the budget</h2>
+    <h3>What we designed</h3>
+    <p>The window period is the deadline: one window every 100 ms. The design set a stage-1 median under 50 ms and an inference share under 25% of the processor, before any timing was measured.</p>
+    <h3>What testing taught us, stage by stage</h3>
+    <ul><li><strong>A median looks safe against a 50 ms target, and still hides the risk.</strong> The worst window in a long run decides whether a deadline is missed.</li><li><strong>Time and CPU share are different measures.</strong> The median time was 11.4% of the window and the inference task used about 9% of the processor. They were not expected to match exactly, so both are reported.</li></ul>
+    <h3>How we fixed it and re-certified</h3>
+    <p>The production configuration was re-measured in a 10-minute silence run, a speech run and a 30-minute soak. The medians were 11.3 to 11.5 ms and the worst window was 13.2 ms, all within the limits. The margin applies to this build and these runs only.</p>
+    <h3>What the next project can reuse</h3>
+    <p>Start from the deadline and set the worst-case limit before optimising. Report the time and the CPU share separately.</p>
+    <div class="lesson-callout"><p><strong>Take home.</strong> The median tells you the typical case. The worst case tells you whether the device can ship.</p></div>
 
+    <h2>2. Where the time went, and what fixed it</h2>
+    <h3>What we designed</h3>
+    <p>The weights were designed to sit in a memory fast enough for the deadline, with the optimised kernel (ESP-NN) kept on. The design expected the kernel to be the main lever.</p>
+    <h3>What testing taught us, stage by stage</h3>
+    <ul><li><strong>With weights in flash, the optimised kernel was slower.</strong> 32.9 ms with ESP-NN on, against 19.4 ms off. The flash reads set the pace, not the arithmetic.</li><li><strong>With weights in PSRAM, the optimised kernel was faster.</strong> 11.6 ms on, against 16.9 ms off.</li><li><strong>The same layer, timed alone, shows the memory effect.</strong> 8.1 ms in flash, 2.8 ms in PSRAM, 1.15 ms in internal RAM, which is too small for the full model.</li></ul>
+    <h3>How we fixed it and re-certified</h3>
+    <p>The production build copies the weights into PSRAM once at boot. With that placement, the optimised kernel helps, as the production figures in chapter 1 show. The placement results are in the placement lesson.</p>
+    <h3>What the next project can reuse</h3>
+    <p>Test a kernel switch in both memory placements, not only in the one you expect to use. A fast kernel is fast only when the data it reads is fast too.</p>
+    <div class="lesson-callout"><p><strong>Take home.</strong> The fastest kernel is only fast when the data is in fast memory. Check the pair, not one setting.</p></div>
+
+    <h2>3. The options we tried, in order</h2>
+    <h3>What we designed</h3>
+    <p>Only an option that met the timing limits and kept the outputs was to be adopted. A faster variant that changes the scores counts as a different model.</p>
+    <h3>What testing taught us, stage by stage</h3>
+    <ul><li><strong>Internal RAM</strong> fits one layer quickly, but not the whole model beside the firmware.</li><li><strong>Input zero point 0</strong> reached 4.7 ms, but gave 13 false commands in ten minutes of silence.</li><li><strong>A wider hidden layer</strong> gained 0.3 points overall for twice the weights and work, offline.</li><li><strong>Quantisation-aware training</strong> gave false commands in silence, and failed the boot self-test.</li></ul>
+    <h3>How we fixed it and re-certified</h3>
+    <p>Each option is recorded with its build and evidence in the baseline register. The production build did not change. The path and the rejected options are in the figure below.</p>
+    <h3>What the next project can reuse</h3>
+    <p>Use the checklist below before you accept any faster or smaller variant. Keep every rejected option with its reason.</p>
+    <div class="lesson-callout"><p><strong>Take home.</strong> Speed that changes the output is a new model. Test its silence behaviour and its outputs before you accept it.</p></div>
+
+    <h2>The figures in order</h2>
     <figure class="lesson-figure">
 <svg viewBox="0 0 760 232" role="img" aria-label="Deadline bar: one 100 ms window, the 11.4 ms median and 13.2 ms worst case, and the same worst case in a 25 ms window">
   <text x="40" y="26" font-size="16" font-weight="600">One window: the deadline is 100 ms</text>
@@ -96,7 +142,7 @@
   <text x="40" y="226" font-size="12" class="dg-small">0 ms</text>
   <text x="700" y="226" font-size="12" text-anchor="end" class="dg-small">25 ms</text>
 </svg>
-    <figcaption>Figure 1. The same 13.2 ms worst case is comfortable in a 100 ms window and tight in a 25 ms one. Widths are to scale.</figcaption>
+    <figcaption>Figure 2. The same 13.2 ms worst case is comfortable in a 100 ms window and tight in a 25 ms one. Widths are to scale.</figcaption>
     </figure>
 
     <h3>The margins</h3>
@@ -110,8 +156,18 @@
     </table>
     <p>The worst time seen is from a 30-minute run. A longer run could show a slower window, so this is the longest run this build has had, not a proof of the worst case.</p>
 
-    <h2>How the pieces fit</h2>
-    <p>Think of the timing as one path. Each window enters the inference, which reads its weights from wherever they were placed. The placement sets the pace more than the kernel does. The production build copies the weights into PSRAM once at boot, so each window reads from the faster copy.</p>
+
+
+    <p>The production build keeps its weights in PSRAM and runs the optimised kernel. The captures below are the figures that matter for the deadline. The soak maximum is the same one lesson 1 uses in its requirements table.</p>
+    <table class="table-scroll">
+      <tr><th>Capture</th><th>Inferences</th><th>Median</th><th>Worst seen</th><th>How it was obtained</th></tr>
+      <tr><td>Silence, 10 minutes</td><td>about 6,000</td><td>11.4 ms</td><td>11.4 ms</td><td>Measured</td></tr>
+      <tr><td>Speech</td><td>963</td><td>11.5 ms</td><td>13.1 ms</td><td>Measured</td></tr>
+      <tr><td>Soak, 30 minutes</td><td>about 18,500</td><td>11.3 ms</td><td>13.2 ms</td><td>Measured</td></tr>
+    </table>
+    <p>The inference task uses about 9% of the processor, measured, with the weights in PSRAM. With the weights in flash it uses about 20%.</p>
+
+
     <figure class="lesson-figure">
 <svg viewBox="0 0 760 372" role="img" aria-label="Architecture: window source feeds the stage-1 inference, which reads its weights from flash, PSRAM or the internal arena, and sends its result to the router">
   <defs><marker id="dgArrowP8" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#5c6b7a"/></marker></defs>
@@ -147,22 +203,9 @@
   <line class="dg-line" x1="640" y1="286" x2="478" y2="228" marker-end="url(#dgArrowP8)"/>
   <text x="470" y="266" font-size="12" text-anchor="end" class="dg-small">activations</text>
 </svg>
-    <figcaption>Figure 2. One window goes through the inference, which reads weights from the memory it is placed in. The memory choice moves the inference time most; the router adds no measured time in this lesson.</figcaption>
+    <figcaption>Figure 3. One window goes through the inference, which reads weights from the memory it is placed in. The memory choice moves the inference time most; the router adds no measured time in this lesson.</figcaption>
     </figure>
 
-    <h2>Lab: rerun the margins for your own device</h2>
-    <p>This lab needs no board. Take three numbers from your own device or from a table like the one above: the median inference time, the worst time you saw, and the window period.</p>
-    <ol>
-      <li>Divide the median by the period. That is the median share of the period.</li>
-      <li>Divide the worst time by the period. That is the worst share.</li>
-      <li>Subtract the worst time from the period. That is the time left in the worst period.</li>
-      <li>Change the period to 25 ms, which would mean four windows per 100 ms. Repeat steps 1 to 3. Does the worst case still fit?</li>
-      <li>Replace the median with the value you would get from the other weight placement, as measured in the placement lesson. Does the budget still hold?</li>
-    </ol>
-    <p>For the device in this lesson, step 4 gives a worst share of 52.8% at a 25 ms period. The worst time still fits, but the margin is much smaller. Step 5 needs a worst case measured for that placement before any claim.</p>
-
-    <h2>What we tried, in order</h2>
-    <p>The path to the production build was not a single change. The steps below are in the order they were tried. Each one either moved the time, or showed a cost that ruled it out.</p>
     <figure class="lesson-figure">
 <svg viewBox="0 0 760 430" role="img" aria-label="Decision path: start with flash weights and ESP-NN on, try ESP-NN off, then move the weights to PSRAM and keep ESP-NN on; other options were tried and rejected">
   <defs><marker id="dgArrowP8b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#5c6b7a"/></marker></defs>
@@ -206,7 +249,7 @@
   <text x="265" y="382" font-size="12" class="dg-small">Speed that changes the output is</text>
   <text x="265" y="402" font-size="12" class="dg-small">a different model, not a faster one.</text>
 </svg>
-    <figcaption>Figure 3. The path that was adopted, and the options that were rejected. Each rejected option was faster or cheaper in one way and worse in another. Silence false commands were checked for the options that changed the scores.</figcaption>
+    <figcaption>Figure 4. The path that was adopted, and the options that were rejected. Each rejected option was faster or cheaper in one way and worse in another. Silence false commands were checked for the options that changed the scores.</figcaption>
     </figure>
 
     <p>Use this table as a checklist. Each row starts with what you see, then the first thing to check, then the next option to try.</p>
@@ -218,7 +261,28 @@
       <tr><td>Accuracy rises a little, but the cost rises a lot</td><td>Weight bytes and multiply-accumulates for the change</td><td>Measure latency and CPU share before accepting it</td></tr>
       <tr><td>Silence false commands appear after a speed change</td><td>Revert the speed change first</td><td>Retest the change on silence before speech</td></tr>
     </table></div>
-    <p>The placement results behind rows one and two are in <a href="esp32s3-memory-placement.html">Placing Data on an ESP32-S3</a>. The zero-point and weight-precision results are in that lesson and in <a href="weights-activations-memory.html">Weights, Activations and Memory</a>. Quantisation-aware training is described here for the first time, so its figures appear only in this section.</p>
+
+    <h2>4. Your own margin check</h2>
+    <h3>What we designed</h3>
+    <p>Each device gets a margin: the worst window subtracted from the period. The design asks for that number before any optimisation starts.</p>
+    <h3>What testing taught us, stage by stage</h3>
+    <ul><li><strong>At a 100 ms window the margin is large:</strong> 86.8 ms left at the worst window seen.</li><li><strong>At a 25 ms window the same worst case takes 52.8% of the period.</strong> The margin shrinks quickly as the window gets shorter.</li></ul>
+    <h3>How we fixed it and re-certified</h3>
+    <p>No change was needed at 100 ms. The lab below repeats the calculation for another device, with no board needed.</p>
+    <h3>What the next project can reuse</h3>
+    <p>Keep the margin calculation with each configuration in the register, and rerun it when the window changes.</p>
+    <div class="lesson-callout"><p><strong>Take home.</strong> A margin is a number for one window size. Recalculate it whenever the window changes.</p></div>
+
+    <h2>Lab: rerun the margins for your own device</h2>
+    <p>This lab needs no board. Take three numbers from your own device or from a table like the one above: the median inference time, the worst time you saw, and the window period.</p>
+    <ol>
+      <li>Divide the median by the period. That is the median share of the period.</li>
+      <li>Divide the worst time by the period. That is the worst share.</li>
+      <li>Subtract the worst time from the period. That is the time left in the worst period.</li>
+      <li>Change the period to 25 ms, which would mean four windows per 100 ms. Repeat steps 1 to 3. Does the worst case still fit?</li>
+      <li>Replace the median with the value you would get from the other weight placement, as measured in the placement lesson. Does the budget still hold?</li>
+    </ol>
+    <p>For the device in this lesson, step 4 gives a worst share of 52.8% at a 25 ms period. The worst time still fits, but the margin is much smaller. Step 5 needs a worst case measured for that placement before any claim.</p>
 
     <h2>What these measurements do not show</h2>
     <ul>
@@ -245,6 +309,7 @@
       <p>Back to <a href="voice-control-04-dynamic-memory.html">dynamic memory</a>, or see the <a href="voice-control-series.html">series page</a> for the full sequence. Questions or corrections are welcome through <a href="../contact.html">Connect</a>.</p>
       <p><a href="index.html" class="text-link">&larr; All Embedded ML Lessons</a></p>
     </div>
+
 
     <aside class="lesson-callout" aria-labelledby="ctaTitle" style="margin-top:48px;padding:22px 24px">
       <h2 id="ctaTitle" style="margin-top:0;font-size:1.3rem">Building an embedded ML product?</h2>
