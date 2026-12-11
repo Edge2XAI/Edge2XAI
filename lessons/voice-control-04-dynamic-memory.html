@@ -168,7 +168,7 @@ not yet attributed                         23,609 B   calculated difference</cod
 
     <h2>What these measurements do not show</h2>
     <ul>
-      <li><strong>Length.</strong> Each capture is 120 seconds. A slow leak or a rare event needs a longer run. The soak test has not been run.</li>
+      <li><strong>Length.</strong> Each capture is 120 seconds. A slow leak or a rare event needs a longer run. A 30-minute soak on the production build is reported in lesson 8; runs longer than that have not been done.</li>
       <li><strong>Fragmentation.</strong> The lowest-free value does not show whether the free memory is in one piece. The largest free block is not logged in this build.</li>
       <li><strong>The product image.</strong> The KPI reporter is not in the product image, so the product build prints no memory lines. The figures here come from the KPI build.</li>
       <li><strong>Attribution.</strong> The worst use is known, not which allocation caused it. The calculated items in the cross-check are the best available attribution. They are not a measurement.</li>
@@ -216,7 +216,7 @@ not yet attributed                         23,609 B   calculated difference</cod
       <tr><td>Which task is closest to its limit?</td><td>The capture task, at 53% of its stack</td><td>Measured (KPI build)</td></tr>
       <tr><td>Is external RAM under pressure?</td><td>No. About 8.3 MB free at the lowest</td><td>Measured (KPI build)</td></tr>
       <tr><td>What is the largest single consumer?</td><td>The inference queue, about 31 KB, from its item size</td><td>Calculated</td></tr>
-      <tr><td>Is the margin enough for a product?</td><td>Not yet known: the soak test and the product image are not measured</td><td>Not measured</td></tr>
+      <tr><td>Is the margin enough for a product?</td><td>Not yet known: runs longer than 30 minutes, and the memory lines of the product image (the product build prints none)</td><td>Not measured</td></tr>
     </table>
 
     <div class="lesson-takeaway">
