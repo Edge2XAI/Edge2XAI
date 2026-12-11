@@ -65,3 +65,14 @@ details.lesson-q[open] summary{margin-bottom:8px;}
 /* Buttons inside article text keep their own text colour (the .lesson-body link rule above would otherwise override it). */
 .lesson-body .btn-primary, .lesson-body .btn-primary:hover, .lesson-body .btn-primary:focus-visible{color:#f3f7fb;}
 .lesson-body .btn-ghost{color:var(--ink);}
+/* Reusable status chips and cards (used in the open-problems register; any lesson can use them). */
+.chip{display:inline-block;font-size:.78rem;font-weight:600;letter-spacing:.02em;padding:3px 10px;border-radius:999px;white-space:nowrap;}
+.chip-met{background:var(--signal-tint,#dff1f3);color:var(--signal-strong,#0b5e68);}
+.chip-open{background:var(--copper-tint,#f6e7da);color:var(--copper-strong,#8a4513);}
+.chip-unmeasured{background:var(--surface-2,#eef2f6);color:var(--muted,#5a6b7c);}
+.open-grid{display:grid;gap:14px;grid-template-columns:1fr;margin:18px 0;}
+@media (min-width:760px){.open-grid{grid-template-columns:1fr 1fr;}}
+.open-card{border:1px solid var(--line,#d9e0e7);border-radius:var(--radius,10px);padding:16px 18px;background:var(--surface,#fff);}
+.open-card h3{margin:8px 0 6px;font-size:1.05rem;}
+.open-card p{margin:0 0 8px;font-size:.96rem;}
+.open-card .settles{color:var(--ink-soft,#33475b);font-size:.92rem;margin-top:6px;}

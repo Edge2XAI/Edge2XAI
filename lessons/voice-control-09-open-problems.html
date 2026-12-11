@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="description" content="Open problems and limits of one voice-command device: what is measured, what is still open, how sure a pass rate can be, and what evidence would close each item.">
+<meta name="theme-color" content="#06152B">
+<meta name="color-scheme" content="light">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Open Problems and Limits: What Is Not Yet Solved — Voice Control Series — Edge2XAI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../css/site.css?v=36">
+<link rel="stylesheet" href="../css/lessons.css?v=2">
+</head>
+<body>
+<a class="skip-link" href="#main-content">Skip to main content</a>
+<header class="site">
+  <div class="wrap nav-row">
+    <a href="../index.html" class="wordmark brand-logo" aria-label="Edge2XAI home"><picture><source media="(max-width:520px)" srcset="../images/brand/neon/e2x-neon-header-symbol.png"><img class="brand-logo-img" src="../images/brand/neon/e2x-neon-header.png" alt="Edge2XAI" width="192" height="56"></picture></a>
+    <nav class="primary" id="primary-nav" aria-label="Primary navigation">
+      <a href="../books.html">Knowledge</a>
+      <a href="../practice.html">Learning</a>
+      <a href="index.html" aria-current="page">Lessons</a>
+      <a href="../edgeverse.html">EdgeVerse</a>
+      <a href="../advisory.html">Advisory</a>
+      <a href="../about.html">About</a>
+    </nav>
+    <a class="btn btn-primary" href="../contact.html">Connect</a>
+    <button class="nav-toggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="primary-nav"><span></span><span></span><span></span></button>
+  </div>
+</header>
+
+<main id="main-content">
+
+  <section class="lesson-hero">
+    <div class="wrap lesson-hero-grid" style="grid-template-columns:1fr">
+      <div class="lesson-copy">
+        <p class="breadcrumb"><a href="../index.html">Home</a> / <a href="index.html">Embedded ML Lessons</a> / <a href="voice-control-series.html">Voice control series</a> / Open problems and limits</p>
+        <p class="eyebrow">Voice control series · Lesson 9</p>
+        <h1>Open problems and limits: <em>what is not yet solved.</em></h1>
+        <p class="lead">A claim that a device works is only as strong as the evidence behind it. This lesson lists what is still open for one voice-command device, how sure each number can be, and the test that would close each item.</p>
+        <p class="lesson-meta">About 25 minutes · No ML background needed · The lab needs no board</p>
+      </div>
+    </div>
+  </section>
+
+  <article class="lesson-body">
+
+    <div class="lesson-callout">
+      <p><strong>What this article is.</strong> A status report built as a reusable method. For each open area it shows:</p>
+      <ul>
+        <li><strong>What we designed</strong>, with its limits written down before testing.</li>
+        <li><strong>What each test stage taught us</strong>, including the results that went against the design.</li>
+        <li><strong>How we fixed it and re-certified it</strong>, or why it is still open.</li>
+        <li><strong>What the next project can reuse</strong>, and a take-home.</li>
+      </ul>
+      <p>The device is the voice-command device from the earlier lessons. The method is not tied to it.</p>
+    </div>
+    <h2>Background: what the claim needs</h2>
+    <p>The product claim for this device has two parts. Each command must fire at least 9 times in 10, measured over 30 utterances across two sessions. Silence must produce at most one false command in ten minutes. Timing and CPU limits are in <a href="voice-control-08-timing-and-cpu.html">lesson 8</a>, and the requirements are in <a href="voice-control-01-requirements.html">lesson 1</a>.</p>
+    <figure class="lesson-figure">
+<svg viewBox="0 0 760 150" role="img" aria-label="Six steps: design with a limit, test with a fixed protocol, learn what failed, fix one thing, re-certify with the same protocol, and reuse in the next project">
+  <defs><marker id="dgArrowP9L" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#5c6b7a"/></marker></defs>
+  <rect class="dg-box" x="10" y="40" width="112" height="60" rx="6"/>
+  <text x="66" y="64" font-size="13" text-anchor="middle" font-weight="600">Design</text>
+  <text x="66" y="84" font-size="11" text-anchor="middle">with a limit</text>
+  <rect class="dg-box" x="136" y="40" width="112" height="60" rx="6"/>
+  <text x="192" y="64" font-size="13" text-anchor="middle" font-weight="600">Test</text>
+  <text x="192" y="84" font-size="11" text-anchor="middle">fixed protocol</text>
+  <rect class="dg-warn" x="262" y="40" width="112" height="60" rx="6"/>
+  <text x="318" y="64" font-size="13" text-anchor="middle" font-weight="600">Learn</text>
+  <text x="318" y="84" font-size="11" text-anchor="middle">what failed</text>
+  <rect class="dg-box" x="388" y="40" width="112" height="60" rx="6"/>
+  <text x="444" y="64" font-size="13" text-anchor="middle" font-weight="600">Fix</text>
+  <text x="444" y="84" font-size="11" text-anchor="middle">one thing</text>
+  <rect class="dg-accent" x="514" y="40" width="112" height="60" rx="6"/>
+  <text x="570" y="64" font-size="13" text-anchor="middle" font-weight="600">Re-certify</text>
+  <text x="570" y="84" font-size="11" text-anchor="middle">same protocol</text>
+  <rect class="dg-accent" x="640" y="40" width="112" height="60" rx="6"/>
+  <text x="696" y="64" font-size="13" text-anchor="middle" font-weight="600">Reuse</text>
+  <text x="696" y="84" font-size="11" text-anchor="middle">next project</text>
+  <line class="dg-line" x1="122" y1="70" x2="134" y2="70" marker-end="url(#dgArrowP9L)"/>
+  <line class="dg-line" x1="248" y1="70" x2="260" y2="70" marker-end="url(#dgArrowP9L)"/>
+  <line class="dg-line" x1="374" y1="70" x2="386" y2="70" marker-end="url(#dgArrowP9L)"/>
+  <line class="dg-line" x1="500" y1="70" x2="512" y2="70" marker-end="url(#dgArrowP9L)"/>
+  <line class="dg-line" x1="626" y1="70" x2="638" y2="70" marker-end="url(#dgArrowP9L)"/>
+  <text x="380" y="132" font-size="12" text-anchor="middle" class="dg-small">Every chapter below follows these steps. Where a step is not done yet, the chapter says so.</text>
+</svg>
+    <figcaption>Figure 1. The lens for every chapter: design, test, learn, fix, re-certify, reuse.</figcaption>
+    </figure>
+
+    <figure class="lesson-figure">
+<svg viewBox="0 0 760 390" role="img" aria-label="Map of open problems around the production claim: six areas, each marked as measured and meeting the threshold, open, or not measured">
+  <text x="20" y="24" font-size="16" font-weight="600">Open problems around the production claim</text>
+  <line class="dg-line" x1="380" y1="84" x2="380" y2="150"/>
+  <line class="dg-line" x1="120" y1="84" x2="300" y2="158"/>
+  <line class="dg-line" x1="640" y1="84" x2="460" y2="158"/>
+  <line class="dg-line" x1="120" y1="300" x2="300" y2="232"/>
+  <line class="dg-line" x1="380" y1="300" x2="380" y2="240"/>
+  <line class="dg-line" x1="640" y1="300" x2="460" y2="232"/>
+  <rect class="dg-accent" x="230" y="150" width="300" height="82" rx="8"/>
+  <text x="380" y="180" font-size="14" text-anchor="middle" font-weight="600">Production claim</text>
+  <text x="380" y="202" font-size="12" text-anchor="middle">each command 9 of 10 per session,</text>
+  <text x="380" y="220" font-size="12" text-anchor="middle">silence: at most 1 false per 10 min</text>
+  <rect class="dg-accent" x="20" y="48" width="200" height="60" rx="6"/>
+  <text x="120" y="72" font-size="13" text-anchor="middle" font-weight="600">Up</text>
+  <text x="120" y="92" font-size="12" text-anchor="middle">9 of 10 in two clean sessions</text>
+  <rect class="dg-warn" x="280" y="48" width="200" height="60" rx="6"/>
+  <text x="380" y="72" font-size="13" text-anchor="middle" font-weight="600">Down</text>
+  <text x="380" y="92" font-size="12" text-anchor="middle">7 of 10 in one session</text>
+  <rect class="dg-warn" x="540" y="48" width="200" height="60" rx="6"/>
+  <text x="640" y="72" font-size="13" text-anchor="middle" font-weight="600">Stop and Halt</text>
+  <text x="640" y="92" font-size="12" text-anchor="middle">both send mute; not separable</text>
+  <rect class="dg-warn" x="20" y="300" width="200" height="60" rx="6"/>
+  <text x="120" y="324" font-size="13" text-anchor="middle" font-weight="600">Silence</text>
+  <text x="120" y="344" font-size="12" text-anchor="middle">energy gate: unvalidated</text>
+  <rect class="dg-warn" x="280" y="300" width="200" height="60" rx="6"/>
+  <text x="380" y="324" font-size="13" text-anchor="middle" font-weight="600">Model choices</text>
+  <text x="380" y="344" font-size="12" text-anchor="middle">one draw; gain unconfirmed</text>
+  <rect class="dg-box" x="540" y="300" width="200" height="60" rx="6"/>
+  <text x="640" y="324" font-size="13" text-anchor="middle" font-weight="600">Unmute, Next, Back, Set</text>
+  <text x="640" y="344" font-size="12" text-anchor="middle">not yet measured</text>
+  <text x="20" y="382" font-size="12" class="dg-small">Teal: measured, meets the threshold in clean sessions. Copper: open. Grey: not measured.</text>
+</svg>
+    <figcaption>Figure 2. The production claim sits in the middle. Each area around it is a separate open problem, with its own status and its own test.</figcaption>
+    </figure>
+
+    <h2>1. Recognition: each command, every session</h2>
+    <h3>What we designed</h3>
+    <p>Each command must fire at least 9 times in 10, measured over 30 utterances across two sessions. We set a fixed count and a fixed spoken order, and every capture carries timestamps, so a missed word can be traced to a window.</p>
+    <h3>What testing taught us, stage by stage</h3>
+    <ul><li><strong>First board sessions: Up fired 7 of 15.</strong> The router dropped the latch because the last qualifying vote was older than the allowed gap.</li><li><strong>Fix tested: the Up gap was raised from 300 to 600 ms.</strong> Up fired 15 of 15 in one session, with no false commands in ten minutes of silence.</li><li><strong>Down: 10 of 10 in three later sessions, 7 of 10 in one.</strong> Steady and fast pacing both scored 10 of 10. The one miss came from uneven spacing, but that is not yet tested, so the cause is open.</li><li><strong>A wrong-build analysis was caught and withdrawn.</strong> One log came from a test build with a different input setting. Its figures were excluded, and the register now names the build for every result.</li><li><strong>Stop and Halt both send mute.</strong> Clean sessions gave 9 and 10 of 10 as mute. The events cannot say which word was spoken, so the question is open at the product level.</li><li><strong>One Up came out as mute in a clean session.</strong> Its windows were split between mute and volume_up, so the confusion is in the scores, not in the router.</li></ul>
+    <h3>How we fixed it and re-certified</h3>
+    <p>Up is at 9 of 10 in two clean sessions, which is 20 utterances. The agreed rule needs 30 across two sessions, so Up is not yet certified. Down is certified for three sessions out of four. A noisy session was marked and excluded, not counted, and was rerun in a quiet room.</p>
+    <h3>What the next project can reuse</h3>
+    <p>The fixed-count protocol, the timestamped capture, the burst-matching script, and the rule that a noisy session is marked and rerun. Any command recogniser needs the same four things.</p>
+    <div class="lesson-callout"><p><strong>Take home.</strong> A pass rate is only as good as its protocol. Fix the count, the order and the build before the first run, and keep the log that lets you find each miss.</p></div>
+    <h3>How sure is 9 of 10?</h3>
+    <p>Nine of ten sounds close to the threshold, but with so few trials it is not. The 95% interval for 9 of 10 runs from about 60% to 98%, so the true rate could be well below the threshold. Ten trials that all pass still allow about 72%.</p>
+    <figure class="lesson-figure">
+<svg viewBox="0 0 760 290" role="img" aria-label="95 percent intervals: 9 of 10 spans about 60 to 98 percent; 30 of 30 spans about 89 to 100 percent; a 90 percent line marks the threshold">
+  <text x="20" y="24" font-size="16" font-weight="600">How sure is a pass rate? 95% intervals</text>
+  <line class="dg-line" x1="603.3" y1="40" x2="603.3" y2="252" stroke-dasharray="5 4"/>
+  <text x="603.3" y="36" font-size="12" text-anchor="middle" class="dg-small">90% threshold</text>
+  <text x="20" y="72" font-size="13">9 of 10</text>
+  <rect class="dg-box" x="309.4" y="62" width="373.2" height="16" rx="4"/>
+  <circle cx="603.3" cy="70" r="5" class="dg-warn"/>
+  <text x="20" y="110" font-size="13">10 of 10</text>
+  <rect class="dg-box" x="431.3" y="100" width="268.7" height="16" rx="4"/>
+  <circle cx="700" cy="108" r="5" class="dg-accent"/>
+  <text x="20" y="148" font-size="13">18 of 20</text>
+  <rect class="dg-box" x="409.0" y="138" width="264.0" height="16" rx="4"/>
+  <circle cx="603.3" cy="146" r="5" class="dg-warn"/>
+  <text x="20" y="186" font-size="13">20 of 20</text>
+  <rect class="dg-box" x="544.4" y="176" width="155.6" height="16" rx="4"/>
+  <circle cx="700" cy="184" r="5" class="dg-accent"/>
+  <text x="20" y="224" font-size="13">27 of 30</text>
+  <rect class="dg-box" x="452.5" y="214" width="213.6" height="16" rx="4"/>
+  <circle cx="603.3" cy="222" r="5" class="dg-warn"/>
+  <text x="120" y="270" font-size="12" class="dg-small">40%</text>
+  <text x="314" y="270" font-size="12" class="dg-small">60%</text>
+  <text x="508" y="270" font-size="12" class="dg-small">80%</text>
+  <text x="700" y="270" font-size="12" text-anchor="end" class="dg-small">100%</text>
+</svg>
+    <figcaption>Figure 3. Each bar is the 95% interval for the observed pass rate. The dot is the observed rate. Ten trials cannot separate 90% from 60%; thirty trials at 90% still span 74% to 97%. Intervals use the Wilson method.</figcaption>
+    </figure>
+
+    <h2>2. Silence: false commands without speech</h2>
+    <h3>What we designed</h3>
+    <p>Silence must produce at most one false command in ten minutes. A gate on the audio level was an obvious way to get there, so we designed a candidate, and planned to switch it on only if speech still passed.</p>
+    <h3>What testing taught us, stage by stage</h3>
+    <ul><li><strong>A mean-level gate blocked speech.</strong> Quiet words fell under the threshold, so it was rejected.</li><li><strong>A peak-level gate at minus 34 dBFS removed 98% of silence.</strong> Three false commands still passed, so the gate did not meet the limit alone.</li><li><strong>Model-level false commands were a separate problem.</strong> Two model variants gave 13 and 8 false commands in ten minutes of silence, so they were rejected (chapter 3).</li></ul>
+    <h3>How we fixed it and re-certified</h3>
+    <p>The production build passed one ten-minute silence run, with at most one false command. The gate stays off. Wider silence runs in other rooms, and a speech check for any gate, are still open.</p>
+    <h3>What the next project can reuse</h3>
+    <p>A gate is a design choice to test on the thing it must not block. Test it on speech before you test it on silence, and keep it off until both pass.</p>
+    <div class="lesson-callout"><p><strong>Take home.</strong> A filter that works on the test you chose can still fail the test you need. Check the thing the filter must not block first.</p></div>
+
+    <h2>3. Model choices: calibration, width and training</h2>
+    <h3>What we designed</h3>
+    <p>The design keeps the post-training INT8 model, with the input zero point at minus 13, ESP-NN on and weights in PSRAM. Every alternative was tested against that baseline, and changed only if it met the limits.</p>
+    <h3>What testing taught us, stage by stage</h3>
+    <ul><li><strong>Calibration result depends on the random sample.</strong> With 50 windows the mean was 94%. With 5,000, it fell to 68%, and some runs collapsed to around 57% because a few extreme windows set the range.</li><li><strong>Filtering the extremes stabilised it.</strong> Removing 0.19% of the windows kept every filtered run at or above 88.6%, offline.</li><li><strong>A wider hidden layer gained little.</strong> Width 256 gained 0.3 points overall for twice the weights and work. Its volume_up gain came from one seed, offline.</li><li><strong>Training for INT8 from the start (quantisation-aware) gave false commands and failed the boot self-test.</strong> It was rejected for now.</li><li><strong>Zero point 0 looked faster (4.7 ms) but gave 13 false commands in ten minutes.</strong> Speed that changes the output is a different model, so it was rejected.</li></ul>
+    <h3>How we fixed it and re-certified</h3>
+    <p>The production model did not change. The calibration and width results are recorded as experiments in the baseline register, with the build and the evidence path. The width question is closed unless a second seed confirms the volume_up gain.</p>
+    <h3>What the next project can reuse</h3>
+    <p>Keep a register of rejected options with the reason, the build and the number. Record the calibration recipe with the model, because the same code can give a different model from a different sample.</p>
+    <div class="lesson-callout"><p><strong>Take home.</strong> Every alternative needs a stated reason for rejection. A faster or more accurate variant is not a candidate until its outputs and its silence behaviour are checked.</p></div>
+
+    <h2>4. Timing and memory</h2>
+    <h3>What we designed</h3>
+    <p>The design uses a 100 ms window, a median under 50 ms for stage 1, and an inference share under 25% of the processor. Weights are copied to PSRAM at boot, and the optimised kernel is kept on.</p>
+    <h3>What testing taught us, stage by stage</h3>
+    <ul><li><strong>Weight placement changed the time more than the kernel.</strong> With flash weights, the optimised kernel was slower (32.9 ms against 19.4 ms). With PSRAM weights, it was faster (11.6 ms against 16.9 ms).</li><li><strong>The worst case is what decides.</strong> A 30-minute run gave a median of 11.3 ms and a worst window of 13.2 ms.</li></ul>
+    <h3>How we fixed it and re-certified</h3>
+    <p>The production build now meets the time limits in the runs made so far. The method and the full figures are in lesson 8, and the placement results are in the placement lesson.</p>
+    <h3>What the next project can reuse</h3>
+    <p>Plan the time from the deadline, not the speed. Measure the worst case in a long run before you accept a configuration.</p>
+    <div class="lesson-callout"><p><strong>Take home.</strong> The deadline sets the budget. Check where the time goes before you optimise, and keep the worst case in the register.</p></div>
+
+    <h2>5. What is not yet measured</h2>
+    <h3>What we designed</h3>
+    <p>The thresholds apply to every command and to every condition the product will meet. The design therefore lists each command and each condition as its own item, even if it has not been tested.</p>
+    <h3>What testing taught us, stage by stage</h3>
+    <ul><li><strong>Unmute, Next, Back and Set A to D have not been measured with the protocol.</strong></li><li><strong>Stage-2 timing is not reported, and the longest timing run is 30 minutes.</strong></li><li><strong>All results come from one board, one room and one speaker.</strong></li><li><strong>The clean-build boot check is pending.</strong> The flash-size header was corrected by hand, so a clean build could still differ.</li></ul>
+    <h3>How we fixed it and re-certified</h3>
+    <p>These items are open, and no result is claimed for them. They are listed in the register below, with the test that would settle each one.</p>
+    <h3>What the next project can reuse</h3>
+    <p>List the unmeasured items as explicitly as the measured ones. A product claim without its gaps is an overclaim.</p>
+    <div class="lesson-callout"><p><strong>Take home.</strong> A claim is only as wide as its tests. Name the conditions you have not tested, and do not let a single good session stand for them.</p></div>
+    <h2>The register at a glance</h2>
+    <p>Each item below has its status and the test that would settle it. The chapters above give the detail.</p>
+    <div class="open-grid">
+      <article class="open-card">
+        <span class="chip chip-open">Partly met</span>
+        <h3>Up recall</h3>
+        <p><strong>What we know.</strong> 9 of 10 in each of two clean sessions: 20 utterances. The agreed rule uses 30 across two sessions, so it is not yet complete. One Up came out as mute in one session.</p>
+        <p class="settles"><strong>What would settle it.</strong> Two more fixed-count sessions. Log each window, so a missed Up can be traced to a vote or a score.</p>
+      </article>
+      <article class="open-card">
+        <span class="chip chip-open">One session below</span>
+        <h3>Down recall</h3>
+        <p><strong>What we know.</strong> 10 of 10 in three later sessions at steady and fast pace. One earlier session scored 7 of 10 with uneven spacing. Pace did not explain it, and the cause is not yet found.</p>
+        <p class="settles"><strong>What would settle it.</strong> A repeat of the uneven-spacing case on the production build, with per-window scores.</p>
+      </article>
+      <article class="open-card">
+        <span class="chip chip-open">Open</span>
+        <h3>Up mistaken for mute</h3>
+        <p><strong>What we know.</strong> In one clean session, an Up was emitted as mute. Its windows were split between mute and volume_up.</p>
+        <p class="settles"><strong>What would settle it.</strong> Count how often it recurs over the next sessions. Check whether the split is in the classifier scores.</p>
+      </article>
+      <article class="open-card">
+        <span class="chip chip-open">Not separable</span>
+        <h3>Stop and Halt</h3>
+        <p><strong>What we know.</strong> Both send mute. Stop and Halt each scored 9 or 10 of 10 as mute in clean sessions. The events alone cannot say which word was spoken.</p>
+        <p class="settles"><strong>What would settle it.</strong> A product decision on whether the host needs the word. If yes, a separate field or event, then a test.</p>
+      </article>
+      <article class="open-card">
+        <span class="chip chip-open">Partly met</span>
+        <h3>Silence false commands</h3>
+        <p><strong>What we know.</strong> The production build passed one ten-minute silence run with at most one false command. An energy gate blocks most silence but lets some through. It is not validated on speech.</p>
+        <p class="settles"><strong>What would settle it.</strong> Silence runs in more than one room, and a speech check for any gate before it is switched on.</p>
+      </article>
+      <article class="open-card">
+        <span class="chip chip-open">One draw</span>
+        <h3>Model calibration</h3>
+        <p><strong>What we know.</strong> The INT8 result moves with the random calibration sample. A filtered sample is steadier offline. The production model has not been changed.</p>
+        <p class="settles"><strong>What would settle it.</strong> Per-class and speech checks before any model change, with the recipe recorded with the model.</p>
+      </article>
+      <article class="open-card">
+        <span class="chip chip-met">Decided: 128</span>
+        <h3>Hidden layer width</h3>
+        <p><strong>What we know.</strong> A width of 256 gave 0.3 points more overall for twice the weights and work. The volume_up gain comes from one seed, offline.</p>
+        <p class="settles"><strong>What would settle it.</strong> A second seed and a board test, only if the question comes back.</p>
+      </article>
+      <article class="open-card">
+        <span class="chip chip-unmeasured">Not measured</span>
+        <h3>Unmute, Next, Back, Set A to D</h3>
+        <p><strong>What we know.</strong> These commands have not been tested with the same protocol.</p>
+        <p class="settles"><strong>What would settle it.</strong> The same fixed-count protocol for each command, in two sessions.</p>
+      </article>
+      <article class="open-card">
+        <span class="chip chip-unmeasured">Not measured</span>
+        <h3>Stage 2 and longer runs</h3>
+        <p><strong>What we know.</strong> Stage-2 timing is not reported. The longest timing run is 30 minutes.</p>
+        <p class="settles"><strong>What would settle it.</strong> A profiler run on the production build, and a one-hour run.</p>
+      </article>
+      <article class="open-card">
+        <span class="chip chip-unmeasured">Not measured</span>
+        <h3>Other boards, rooms and speakers</h3>
+        <p><strong>What we know.</strong> All results come from one board, one room and one speaker.</p>
+        <p class="settles"><strong>What would settle it.</strong> Two boards, two rooms and two speakers, with the same protocol.</p>
+      </article>
+      <article class="open-card">
+        <span class="chip chip-open">Pending</span>
+        <h3>Clean-build boot check</h3>
+        <p><strong>What we know.</strong> The flash-size header was corrected by hand. A clean build has not yet been checked on the board.</p>
+        <p class="settles"><strong>What would settle it.</strong> A clean build and a boot check on the board.</p>
+      </article>
+    </div>
+
+    <h2>Register template</h2>
+    <p>Copy this table into your project. Keep one row per open item, and update the status when a session changes it.</p>
+    <div class="table-scroll">
+      <table>
+        <tr><th>Item</th><th>Status</th><th>What we know (build, evidence)</th><th>What would settle it</th><th>Next session</th></tr>
+        <tr><td>Up recall</td><td>Partly met</td><td>9 of 10 in two clean sessions; build named; logs kept</td><td>Two fixed-count sessions, same order</td><td>Date and log name</td></tr>
+      </table>
+    </div>
+
+    <h2>Lab: plan the evidence for one item (no board)</h2>
+    <p>This lab needs a pencil and the table below.</p>
+    <ol>
+      <li>Pick one item from the register and write the pass rule, for example 9 of 10 per session.</li>
+      <li>Choose the number of utterances you can afford, for example 30 across two sessions.</li>
+      <li>Find the lower bound for a perfect result in the table. If the lower bound is below your threshold, you need more trials before you can claim it.</li>
+      <li>Write the result in the register with the interval, not just the count.</li>
+    </ol>
+    <div class="table-scroll">
+      <table>
+        <tr><th>Utterances, all passed</th><th>95% lower bound</th><th>Reading</th></tr>
+        <tr><td>10</td><td>72%</td><td>Too low to claim 90%</td></tr>
+        <tr><td>20</td><td>84%</td><td>Still below 90%</td></tr>
+        <tr><td>30</td><td>89%</td><td>Close to 90%</td></tr>
+        <tr><td>50</td><td>93%</td><td>Clears 90%</td></tr>
+        <tr><td>100</td><td>96%</td><td>Clears 90% with room</td></tr>
+      </table>
+    </div>
+    <p class="lesson-meta">The intervals use the Wilson method at 95%. Compute them with the formula in any spreadsheet, or check them against the table.</p>
+
+    <h2>What this lesson does not answer</h2>
+    <ul>
+      <li><strong>Long-term drift.</strong> No run has covered weeks of use.</li>
+      <li><strong>Other vocabularies.</strong> The word list is specific to this device.</li>
+      <li><strong>Power and battery.</strong> Nothing here measures energy.</li>
+    </ul>
+
+    <h2>Take home, across the device</h2>
+    <table class="table-scroll">
+      <tr><th>Area</th><th>Take home</th><th>Reuse in the next project</th></tr>
+      <tr><td>Recognition</td><td>A pass rate is only as good as its protocol: fix the count, the order and the build first.</td><td>The fixed-count protocol and the rule for noisy sessions</td></tr>
+      <tr><td>Silence</td><td>A filter must be tested on the thing it must not block.</td><td>Speech check before any gate is switched on</td></tr>
+      <tr><td>Model choices</td><td>Every rejected option needs its reason, build and number, and the calibration recipe goes with the model.</td><td>The register of rejected options</td></tr>
+      <tr><td>Timing and memory</td><td>Plan from the deadline, and measure the worst case in a long run.</td><td>The deadline-first budget</td></tr>
+      <tr><td>Not yet measured</td><td>Name what is untested. One good session does not stand for every condition.</td><td>The list of conditions in the claim</td></tr>
+    </table>
+
+    <div class="lesson-takeaway">
+      <strong>The mental model:</strong> design with a stated limit, test with a fixed protocol, learn from the stage that failed, change one thing, re-certify with the same protocol, and write the result down so the next project starts further on.
+    </div>
+
+    <div class="lesson-next">
+      <h2>Keep going</h2>
+      <p>This is the last part of the series. Go back to the <a href="voice-control-series.html">series page</a>, the <a href="index.html">lessons</a>, or send corrections through <a href="../contact.html">Connect</a>.</p>
+    </div>
+
+
+    <aside class="lesson-callout" aria-labelledby="ctaTitle" style="margin-top:48px;padding:22px 24px">
+      <h2 id="ctaTitle" style="margin-top:0;font-size:1.3rem">Building an embedded ML product?</h2>
+      <p>Edge2XAI works with engineering teams on the parts of an embedded ML product that are hard to get right: memory and resource budgets, model handoff, on-device measurement, and the training that goes with them. It also works with universities on reproducible labs.</p>
+      <p>If you are defining a product, bring its constraints: the chip you are considering, the models, the latency and memory limits. We will tell you what we would measure first, and what would be a reasonable scope.</p>
+      <p style="margin-bottom:0"><a class="btn btn-primary" href="../contact.html">Contact Edge2XAI</a> &nbsp; <a href="mailto:info@edge2xai.com" class="text-link">info@edge2xai.com</a></p>
+    </aside>
+  </article>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="footer-grid">
+      <div>
+        <h2 class="footer-heading">Edge2XAI</h2>
+        <p>Embedded Systems and EdgeAI knowledge, learning, mentorship, academic engagement, and selective technical advisory.</p>
+      </div>
+      <div>
+        <h2 class="footer-heading">Knowledge</h2>
+        <ul>
+          <li><a href="../books.html#publications">Books &amp; Handbooks</a></li>
+          <li><a href="../books.html#audio-package">Packaged Learning</a></li>
+          <li><a href="../books.html#knowledge-base">Engineering Knowledge</a></li>
+          <li><a href="../books.html#guided-learning">Guided Learning</a></li>
+          <li><a href="../training.html">Mentorship</a></li>
+          <li><a href="index.html">Embedded ML Lessons</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2 class="footer-heading">Connect</h2>
+        <ul>
+          <li><a href="mailto:info@edge2xai.com">info@edge2xai.com</a></li>
+          <li><a href="https://www.linkedin.com/in/satheesh-g-40199719/" target="_blank" rel="noopener">LinkedIn</a></li>
+          <li><a href="https://github.com/Edge2XAI/Edge2XAI" target="_blank" rel="noopener">GitHub</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>&copy; 2026 Edge2XAI. All rights reserved.</span>
+      <span>Bridging Embedded Systems and Edge Intelligence</span>
+    </div>
+  </div>
+</footer>
+</body>
+</html>
