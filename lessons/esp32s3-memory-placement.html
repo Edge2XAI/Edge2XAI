@@ -211,6 +211,20 @@
       <li>Compare your estimate with a measurement before you trust it.</li>
     </ol>
 
+    <h2>10. Beyond placement: tile the weights and overlap the copy</h2>
+    <p>When the weights stay in PSRAM, the fully connected layer reads them on every window. We tried reading them in tiles instead: 16 output channels at a time, copied into internal SRAM, and computed there. With a second tile buffer, the copy of the next tile runs in the background (GDMA, burst 64) while the current tile is computed. Measured on silence, stage-1 median:</p>
+    <div class="table-scroll"><table>
+      <tr><th>Build</th><th class="num">Median</th><th>How it was obtained</th></tr>
+      <tr><td>Production, weights read from PSRAM</td><td class="num">11.28 ms</td><td>Measured, 2,977 windows</td></tr>
+      <tr><td>Tiles, copied by the CPU, one after another</td><td class="num">9.06 ms</td><td>Measured, 2,979 windows</td></tr>
+      <tr><td>Tiles, double-buffered DMA, burst 16</td><td class="num">8.80 ms</td><td>Measured, 879 windows</td></tr>
+      <tr><td>Tiles, double-buffered DMA, burst 64</td><td class="num">6.32 ms</td><td>Measured, 879 windows</td></tr>
+    </table></div>
+    <p>The burst size decides the result. A copy alone at burst 16 takes 7.8 ms per layer, and at burst 64 it takes 4.0 ms: the PSRAM read rate, about 62 MB/s, is the limit that burst 64 reaches. With burst 64 the next tile is ready before the current compute ends, so the wait is 8 µs per tile.</p>
+    <p>Every tiled call was checked against the reference kernel (exact match on silence and on speech for the sequential tiles; on silence for the DMA version).</p>
+    <p><strong>Cost.</strong> Two 31 KB tile buffers in internal SRAM, 62 KB in total. The soak run showed about 275 KB free, so about 213 KB would remain.</p>
+    <p><strong>Decision.</strong> Not adopted. The latency already meets the target, and the open problems are not speed. The option is kept for a larger first layer, or a Cortex-M port where the weights sit in external memory. Adopting it would also need a speech check, a 30-minute soak, and the 62 KB in the memory budget.</p>
+
     <h2>What this does not answer</h2>
     <ul>
       <li><strong>One board and one model.</strong> The bandwidth and the speeds are for the ESP32-S3 Korvo-2 and this model. Other boards need their own measurements.</li>

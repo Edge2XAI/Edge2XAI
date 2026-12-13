@@ -564,7 +564,7 @@
       <li><strong>Runtime and version.</strong> Choose the runtime source and version (A5). Confirm the schema of your model file matches (A6).</li>
       <li><strong>Operators.</strong> Confirm every operator in table A3 has a kernel on the new target. Remove the unused registrations to save code.</li>
       <li><strong>Kernels.</strong> Choose the kernel set for the new CPU. Check its fast-path conditions with the same questions as in B3: filter offset, row length, alignment, and any per-call passes.</li>
-      <li><strong>Memory.</strong> Measure the arena on the target. Confirm it fits internal SRAM. Decide where the weights live and whether they are copied, memory-mapped or read in place.</li>
+      <li><strong>Memory.</strong> If the weights stay in external memory, measure the copy throughput alone first (the burst size changed the result by a factor of two on this chip), then consider tiling the layer with a double-buffered copy. Measure the arena on the target. Confirm it fits internal SRAM. Decide where the weights live and whether they are copied, memory-mapped or read in place.</li>
       <li><strong>Quantisation.</strong> Confirm the input and output scales and zero points on the new target. A different runtime may choose a different convention; check each tensor.</li>
       <li><strong>Parity.</strong> Run the same golden vectors on the new target. Accept the port only when outputs match within the agreed tolerance.</li>
       <li><strong>Timing.</strong> Measure the worst window, not only the median, and use the same deadline as before.</li>
