@@ -62,7 +62,7 @@
     <h2>What makes this series different</h2>
     <p>Most writing on embedded ML explains a technique. This series is built around a working device and the measurements it produced. Four things set it apart.</p>
     <ul>
-      <li><strong>Every number says how it was obtained.</strong> Measured figures come from a board log or a build output. Calculated figures can be re-derived from the model or the source. Scenarios state their assumptions, and anything we could not measure says so.</li>
+      <li><strong>Every number says how it was obtained.</strong> Measured figures come from a board log or a build output. Calculated figures can be re-derived from the model or the source. Scenarios state their assumptions, and anything that could not be measured is stated.</li>
       <li><strong>The method comes with tools.</strong> A memory-analysis kit reads your build and your model. A capture reader turns a serial log into the figures used in the lessons. The memory and dynamic-memory lessons end with labs that run on sample data, so you can check the reasoning before you own a board.</li>
       <li><strong>Problems are shown, not smoothed over.</strong> A worst-case figure that rose inside one run, an unattributed block of memory, a number that disagreed with another: each is recorded, explained as far as the evidence allows, and left open where it is open.</li>
       <li><strong>Corrections are stated.</strong> When a figure changes, the lesson says so, and the reason is recorded in the lesson's text.</li>
@@ -90,7 +90,7 @@
       <tr><td><a href="voice-control-05-design-decisions.html">5. Design decisions</a></td><td>Why this model, this cadence and this memory layout, and what were the alternatives?</td><td>Available</td></tr>
       <tr><td>6. Implementation walkthrough</td><td>How does a sound become an event, one function at a time?</td><td>In preparation</td></tr>
       <tr><td>7. Verification</td><td>How is the device checked against the PC, and what can each check not prove?</td><td>In preparation</td></tr>
-      <tr><td>8. <a href="voice-control-08-timing-and-cpu.html">CPU load</a></td><td>What does the CPU have to do per window, how do we estimate it, and which options reduce it?</td><td>Available</td></tr>
+      <tr><td>8. <a href="voice-control-08-timing-and-cpu.html">CPU load</a></td><td>What does the CPU have to do per window, how is it estimated, and which options reduce it?</td><td>Available</td></tr>
       <tr><td>9. <a href="voice-control-09-open-problems.html">Open problems and limits</a></td><td>What is not yet solved, and what would settle it?</td><td>Available</td></tr>
     </table>
 
@@ -120,7 +120,7 @@
     <aside class="lesson-callout" aria-labelledby="ctaTitle" style="margin-top:48px;padding:22px 24px">
       <h2 id="ctaTitle" style="margin-top:0;font-size:1.3rem">Building an embedded ML product?</h2>
       <p>Edge2XAI works with engineering teams on the parts of an embedded ML product that are hard to get right: memory and resource budgets, model handoff, on-device measurement, and the training that goes with them. It also works with universities on reproducible labs.</p>
-      <p>If you are defining a product, bring its constraints: the chip you are considering, the models, the latency and memory limits. We will tell you what we would measure first, and what would be a reasonable scope.</p>
+      <p>If you are defining a product, bring its constraints: the chip you are considering, the models, the latency and memory limits. Edge2XAI will set out what to measure first, and what would be a reasonable scope.</p>
       <p style="margin-bottom:0"><a class="btn btn-primary" href="../contact.html">Contact Edge2XAI</a> &nbsp; <a href="mailto:info@edge2xai.com" class="text-link">info@edge2xai.com</a></p>
     </aside>
   </article>

@@ -158,7 +158,7 @@
     <h2>A6. How to check that the model's schema matches the runtime</h2>
     <p>A schema mismatch is the most common load-time failure, and it should be caught before the device ever runs. There are four checks, from the host to the device:</p>
     <ol>
-      <li><strong>On the model file (host).</strong> A TFLite file records its schema version in its file identifier, bytes 4 to 7. Our file has <code>TFL3</code>, which is schema 3. Command: <code>python3 -c "print(open('ml/models/2026-11-24_kws_v1_fix1/int8/stage1/model_int8.tflite','rb').read()[4:8])"</code>.</li>
+      <li><strong>On the model file (host).</strong> A TFLite file records its schema version in its file identifier, bytes 4 to 7. The file has <code>TFL3</code>, which is schema 3. Command: <code>python3 -c "print(open('ml/models/2026-11-24_kws_v1_fix1/int8/stage1/model_int8.tflite','rb').read()[4:8])"</code>.</li>
       <li><strong>On the runtime (source).</strong> <code>TFLITE_SCHEMA_VERSION</code> is defined as 3 in <code>micro_interpreter.h</code>, line 42, in the vendored component.</li>
       <li><strong>On the firmware (build and boot).</strong> The wrapper compares the version field of the loaded model with <code>TFLITE_SCHEMA_VERSION</code> (<code>tflm_wrapper.cc</code>, line 132, and <code>tflm_wrapper_channel.cc</code>, line 99). A mismatch logs <code>Schema mismatch: model=… expected=…</code> and stops the init.</li>
       <li><strong>On the converter (host).</strong> The converter writes the schema version of the TensorFlow release that runs it. Do not guess the version from the TensorFlow version number: check the file identifier (check 1), because it is what the runtime reads. Re-check after every converter upgrade.</li>
@@ -200,7 +200,7 @@
     </table></div>
     <div class="lesson-callout"><p><strong>Reading tip.</strong> Read the headers first; they are short and show the contract. Then read one operator from its registration, through <code>Prepare</code>, to <code>Eval</code>. In this project, the fully connected operator is the best one to start with.</p></div>
     <h2 class="part">Part B. Actual usage: how the runtime runs</h2>
-    <p>The four chapters below follow the same lens: what we designed, what testing taught us, how we fixed and re-certified it, and what the next project can reuse. The lens is summarised in the figure.</p>
+    <p>The four chapters below follow the same lens: design intent, what testing showed, how the design was adjusted and re-certified, and what the next project can reuse. The lens is summarised in the figure.</p>
     <figure class="lesson-figure">
 <svg viewBox="0 0 760 150" role="img" aria-label="Six steps: design with a limit, test with a fixed protocol, learn what failed, fix one thing, re-certify with the same protocol, and reuse in the next project">
   <defs><marker id="dgArrowP9L" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#5c6b7a"/></marker></defs>
@@ -232,9 +232,9 @@
     <figcaption>Figure 2. The lens for every chapter: design, test, learn, fix, re-certify, reuse.</figcaption>
     </figure>
     <h2>B1. Plan once, then only run</h2>
-    <h3>What we designed</h3>
+    <h3>Design intent</h3>
     <p>A fixed arena, sized before the first window, and no allocation on the inference path. Memory is known at boot, not discovered at run time.</p>
-    <h3>What tracing taught us</h3>
+    <h3>What tracing showed</h3>
     <ul>
       <li><strong>Planning happens once.</strong> <code>AllocateTensors</code> prepares each operator and plans memory. <code>Invoke</code> only walks the operator list.</li>
       <li><strong>The arena has two ends.</strong> The head (non-persistent) holds activations and scratch buffers, placed by the planner. The tail (persistent) holds allocator objects and node data. Every allocation is aligned to 16 bytes.</li>
@@ -298,21 +298,21 @@
 </svg>
     <figcaption>Figure 4. To scale. Most of the arena is reserved and unused. The head and tail split is calculated, not yet measured.</figcaption>
     </figure>
-    <h3>How we fixed it and re-certified</h3>
+    <h3>How the design was adjusted and re-certified</h3>
     <p>The reserve stays at four times the use. The boot check reports the used bytes, and reboot runs showed the same boot each time. The split is still calculated.</p>
     <h3>What the next project can reuse</h3>
     <p>Read the used bytes once after planning and keep the reserve. When the model changes, dump the offsets and compare them with the new sizes.</p>
     <div class="lesson-callout"><p><strong>Take home.</strong> A runtime that plans once makes memory a boot-time fact, and a boot check confirms it every time.</p></div>
     <h2>B2. The operator loop: one window, end to end</h2>
-    <h3>What we designed</h3>
+    <h3>Design intent</h3>
     <p>The first fully connected layer was expected to dominate. A profiler was planned to confirm it before any optimisation.</p>
-    <h3>What tracing taught us</h3>
+    <h3>What tracing showed</h3>
     <ul>
       <li><strong>The first layer does almost all the work.</strong> In the profiling build, over 429 inferences, it took 98% of operator time; the second layer under 1%; softmax about 1.4%.</li>
       <li><strong>The profiler has a cost.</strong> At most 0.5 ms on this build, and that figure includes printing. Production timing is taken with the profiler off.</li>
       <li><strong>The event buffer is small.</strong> It holds 4,096 events and must be cleared before each inference in a loop.</li>
     </ul>
-    <p>The table below compares the per-operator time across the builds we profiled. Measured: median per inference, profiling build, from the profile note (section 2a). The profiler is on, so these totals are not the production figure.</p>
+    <p>The table below compares the per-operator time across the profiled builds. Measured: median per inference, profiling build, from the profile note (section 2a). The profiler is on, so these totals are not the production figure.</p>
     <div class="table-scroll"><table>
       <tr><th>Operator</th><th class="num">Plain C (ESP-NN off)</th><th class="num">ESP-NN on (production kernel)</th><th class="num">ESP-NN on, tiled DMA, burst 64</th><th class="num">Input zero point 0 (test, not deployable)</th></tr>
       <tr><td>Layer 1 (1950 to 128)</td><td class="num">16,276 us</td><td class="num">11,094 us</td><td class="num">6,038 us</td><td class="num">4,430 us</td></tr>
@@ -415,20 +415,20 @@
   <line class="dg-line" x1="230" y1="352" x2="230" y2="360" marker-end="url(#dgArrowC)"/>
   <defs><marker id="dgArrowC" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#5c6b7a"/></marker></defs>
 </svg>
-    <figcaption>Figure 7. The call chain for one fully connected layer. The shaded steps are the kernel branch our layer takes; the warning step is the cost the zero point creates.</figcaption>
+    <figcaption>Figure 7. The call chain for one fully connected layer. The shaded steps are the kernel branch this layer takes; the warning step is the cost the zero point creates.</figcaption>
     </figure>
-    <h3>How we fixed it and re-certified</h3>
+    <h3>How the design was adjusted and re-certified</h3>
     <p>Production timing is taken with the profiler off; the profiling build is used only to attribute time. The production median stays at 11.3 to 11.5 ms, as reported in the timing lesson.</p>
     <h3>What the next project can reuse</h3>
     <p>Profile to find the layer that does the arithmetic, then measure production without the profiler. Clear the event buffer every time.</p>
     <div class="lesson-callout"><p><strong>Take home.</strong> Time follows the multiply-accumulate count. Look at the layer that does the arithmetic first.</p></div>
     <h2>B3. The kernel, and the zero point it decides</h2>
-    <h3>What we designed</h3>
+    <h3>Design intent</h3>
     <p>The optimised kernel (ESP-NN) on, the weights in PSRAM, and an input zero point of minus 13 chosen by the calibration for accuracy. The kernel was expected to be the speed lever.</p>
-    <h3>What tracing taught us</h3>
+    <h3>What tracing showed</h3>
     <ul>
       <li><strong>Per-channel weights select the branch.</strong> One scale per output channel, zero points 0, so the per-channel kernel runs.</li>
-      <li><strong>The fast path has three conditions.</strong> Filter offset zero, row length at least 16, and a 16-byte aligned input. Our layer meets all three.</li>
+      <li><strong>The fast path has three conditions.</strong> Filter offset zero, row length at least 16, and a 16-byte aligned input. This layer meets all three.</li>
       <li><strong>The input zero point adds a pass.</strong> Minus 13 gives an input offset of 13, so the kernel sums every filter row on every window: about 250,000 byte reads per inference.</li>
       <li><strong>Measured earlier:</strong> the filter-sum pass costs about 6.9 ms of the 11.15 ms first layer. With the input offset at zero, the layer's PSRAM weight reads take about 4.2 ms.</li>
       <li><strong>The zero point 0 option was rejected.</strong> It skips the pass, but gave 13 false commands in ten minutes of silence.</li>
@@ -466,9 +466,9 @@
   <text x="655" y="132" font-size="12" text-anchor="middle">Input offset zero</text>
   <text x="655" y="150" font-size="11" text-anchor="middle">skips the pass (faster, but not our model)</text>
 </svg>
-    <figcaption>Figure 8. The branch our layer takes, marked with the values in the production build. The shaded step is the cost that the zero point creates. The test build with a folded bias does this step once at start-up instead.</figcaption>
+    <figcaption>Figure 8. The branch this layer takes, marked with the values in the production build. The shaded step is the cost that the zero point creates. The test build with a folded bias does this step once at start-up instead.</figcaption>
     </figure>
-    <h3>How we fixed it and re-certified</h3>
+    <h3>How the design was adjusted and re-certified</h3>
     <p>The zero point stays at minus 13, because calibration chose it for accuracy. The per-window pass is not the only way to pay for that choice. Folding the sum at start-up removes the cost without changing the model. The production build does not include that change yet; it waits for a speech check. Until then, the production timing runs stay within the limits.</p>
     <h3>What the next project can reuse</h3>
     <p>Before choosing a zero point, check the kernel's fast-path conditions for every layer. Accuracy and speed can pull the zero point in opposite directions.</p>
@@ -672,9 +672,9 @@ typedef struct infer_backend {
     </ol>
     <div class="lesson-callout"><p><strong>Feasibility, stated plainly.</strong> The contract is feasible for the tensor-level behaviour: shapes, types, scales, zero points, classes, and the run call. It is not feasible to make two runtimes use the same memory or the same kernels. Design for that difference, and measure each backend.</p></div>
     <h2 class="part">Part E. Debugging in this project</h2>
-    <p>This part is a working record. It shows how we measured the burden on the other tasks, how we would catch a hang inside the runtime, and the practical problems we caught and fixed. Each claim names the evidence file, so you can check it.</p>
+    <p>This part is a working record. It shows how the burden was measured on the other tasks, how a hang would be caught inside the runtime, and the practical problems found and fixed. Each claim names the evidence file, so you can check it.</p>
 
-    <h2>E1. The burden on the other RTOS tasks, and how we validated it</h2>
+    <h2>E1. The burden on the other RTOS tasks, and how it was validated</h2>
     <h3>Method</h3>
     <p>The firmware has a KPI reporter in its development builds (<code>components/kpi/kpi.c</code>). It samples the run-time statistics of every FreeRTOS task, the stack high-water mark of each task, and the heap at named checkpoints. The production build does not include it, so product monitoring is an open item (section E5). Each measurement is a fixed-length run (60 to 120 seconds) on a named build, and the log keeps the build name.</p>
     <h3>What the speech run shows (flash-weights build, 27 November)</h3>
@@ -695,7 +695,7 @@ typedef struct infer_backend {
       <li><strong>Average CPU hides the worst case.</strong> The inference task averaged 20.7% in one build and peaked at 26.2%. Judge a task by its maximum over a long run, and by the deadline it must meet.</li>
       <li><strong>Not validated.</strong> The per-task CPU figures come from development builds. The product build has no monitor, and the other tasks were not measured under a deliberate overload in the product build. The overload test (section E2) is the closest evidence.</li>
     </ul>
-    <h3>How we validated the queue side of the burden</h3>
+    <h3>How the queue side of the burden was validated</h3>
     <p>A stall was injected in the consumer for 6 seconds in a test build. The queue dropped windows, and after 20 consecutive drops the fault flag was raised and logged (<code>d2_saturation2.log</code>: <em>FAULT: 20 consecutive window drops</em>). The window count recovered after the stall. This shows that a slow consumer is detected by the queue, not only by the watchdog.</p>
 
     <h2>E2. Catching a hang or an infinite loop in TFLM</h2>
@@ -721,11 +721,11 @@ typedef struct infer_backend {
     <figcaption>Figure 11. Detection ladder. Read it as: what notices the fault, how quickly, and what the device does next.</figcaption>
     </figure>
 
-    <h3>What we have, and what we verified</h3>
+    <h3>What is available, and what was verified</h3>
     <ul>
       <li><strong>Boot self-test.</strong> A tie or a uniform output fails the boot. Verified (RCA-025).</li>
       <li><strong>Queue fault.</strong> 20 consecutive drops, about 2 seconds, raise a fault. Verified by the stall test.</li>
-      <li><strong>Task watchdog.</strong> The inference, features and capture tasks subscribe and reset the watchdog at the end of each loop (<code>inference.c:302</code> and <code>:484</code>; <code>features.c:168</code> and <code>:243</code>; <code>audio_pipeline.c:109</code> and <code>:213</code>). The timeout is 5 seconds (<code>main.c:33</code>). Panic is off (<code>sdkconfig</code>), so a timeout logs and does not reset. <strong>Not verified:</strong> the stall test that should have fired it did not show a watchdog message in the log we kept, so we cannot yet show that the watchdog catches a hang.</li>
+      <li><strong>Task watchdog.</strong> The inference, features and capture tasks subscribe and reset the watchdog at the end of each loop (<code>inference.c:302</code> and <code>:484</code>; <code>features.c:168</code> and <code>:243</code>; <code>audio_pipeline.c:109</code> and <code>:213</code>). The timeout is 5 seconds (<code>main.c:33</code>). Panic is off (<code>sdkconfig</code>), so a timeout logs and does not reset. <strong>Not verified:</strong> the stall test that should have fired it did not show a watchdog message in the kept log, so it cannot yet be shown that the watchdog catches a hang.</li>
     </ul>
     <h3>The practical procedure to catch a hang inside TFLM</h3>
     <ol>
@@ -736,13 +736,13 @@ typedef struct infer_backend {
       <li><strong>Check the shapes and the arena, not only the code.</strong> A shape mismatch between the model and the code is the usual cause of an apparent loop. The boot log prints the tensor types and quantisation; compare them with the model file (section A3).</li>
       <li><strong>Use the profiler to see which operator grows.</strong> If one operator's time rises across a run, the problem is in that operator's inputs or memory.</li>
     </ol>
-    <h3>Gap we would close before a product release</h3>
+    <h3>Gap to close before a product release</h3>
     <p>Inject a hang inside <code>Invoke</code> itself, not in the consumer, with the watchdog set to panic. Confirm that the device reboots, logs the backtrace, and comes back healthy. Until then the claim is that the hang is <em>configured for detection</em>, not <em>verified</em>.</p>
 
-    <h2>E3. Practical problems we caught, and how each was fixed</h2>
+    <h2>E3. Practical problems found, and how each was fixed</h2>
     <p>Each row is a real event from this project. The reference column points to the record that holds the evidence. Internal RCA numbers are the project's own log, kept in <code>ESP32S3Korvo_Debugging_Issues_Learnings.html</code>.</p>
     <div class="table-scroll"><table>
-      <tr><th>What we saw</th><th>How it was caught</th><th>Root cause</th><th>Fix</th><th>Reference</th></tr>
+      <tr><th>What was seen</th><th>How it was caught</th><th>Root cause</th><th>Fix</th><th>Reference</th></tr>
       <tr><td>Windows dropped silently after an init failure</td><td>Test with the arena deliberately too small</td><td>Capture kept running with no consumer</td><td>Fatal init gate, and a fault flag after sustained drops</td><td>RCA-032</td></tr>
       <tr><td>A fault that could never fire</td><td>The stall test (D2) produced no FAULT line</td><td>The drop counter was reset before each send, so it never reached 20</td><td>Reset after a successful send</td><td>RCA-032, section 3</td></tr>
       <tr><td>Self-test passed on a uniform output</td><td>A tie gave the first class by default</td><td>The check treated a tie as a pass</td><td>A clear margin is required</td><td>RCA-025</td></tr>
@@ -770,7 +770,7 @@ typedef struct infer_backend {
     </ol>
     <div class="lesson-callout"><p><strong>Rule from this project.</strong> A result is not a finding until its build, its log and its protocol are all named. Most of the wrong conclusions in this project were a missing build label, not a wrong measurement.</p></div>
 
-    <h2>E5. What we still cannot see in the product</h2>
+    <h2>E5. What cannot yet be seen in the product</h2>
     <ul>
       <li><strong>Memory and CPU in the product build.</strong> The KPI reporter is development-only, so a deployed device prints no memory or CPU lines.</li>
       <li><strong>Watchdog firing.</strong> Configured, not demonstrated (section E2).</li>
@@ -797,7 +797,7 @@ typedef struct infer_backend {
     <aside class="lesson-callout" aria-labelledby="ctaTitle" style="margin-top:48px;padding:22px 24px">
       <h2 id="ctaTitle" style="margin-top:0;font-size:1.3rem">Building an embedded ML product?</h2>
       <p>Edge2XAI works with engineering teams on the parts of an embedded ML product that are hard to get right: memory and resource budgets, model handoff, on-device measurement, and the training that goes with them. It also works with universities on reproducible labs.</p>
-      <p>If you are defining a product, bring its constraints: the chip you are considering, the models, the latency and memory limits. We will tell you what we would measure first, and what would be a reasonable scope.</p>
+      <p>If you are defining a product, bring its constraints: the chip you are considering, the models, the latency and memory limits. Edge2XAI will set out what to measure first, and what would be a reasonable scope.</p>
       <p style="margin-bottom:0"><a class="btn btn-primary" href="../contact.html">Contact Edge2XAI</a> &nbsp; <a href="mailto:info@edge2xai.com" class="text-link">info@edge2xai.com</a></p>
     </aside>
   </article>

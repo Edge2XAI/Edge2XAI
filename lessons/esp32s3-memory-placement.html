@@ -58,7 +58,7 @@
         <p class="breadcrumb"><a href="../index.html">Home</a> / <a href="index.html">Embedded ML Lessons</a> / Pattern</p>
         <p class="eyebrow">Embedded ML Lessons · Design pattern</p>
         <h1>Placing Data on an ESP32-S3: <em>a measured design process.</em></h1>
-        <p class="lead">A faster kernel made our model slower. The kernel was not the problem. One condition in its fast path was not met, and the weights were read from the slowest memory on the board. This article gives the pattern we reuse, with the measurements behind it and the limits of what we measured.</p>
+        <p class="lead">A faster kernel made the model slower. The kernel was not the problem. One condition in its fast path was not met, and the weights were read from the slowest memory on the board. This article gives the reusable pattern, with the measurements behind it and the limits of what was measured.</p>
         <p class="lesson-meta">About 15 minutes · Embedded engineers who write C for ESP32-class devices · Measured values are marked as measured; calculated and scenario values are marked as such</p>
       </div>
       <div class="lesson-hero-visual">
@@ -135,21 +135,21 @@
     <h2>1. Three memories, three speeds</h2>
     <p>On this board the weights are read on every inference, and the activations are written and read inside the arena. The memories are not equal, so the question is which data lives where.</p>
     <div class="table-scroll"><table>
-      <tr><th>Memory</th><th>What it holds in our build</th><th>Speed for a 250 KB read-every-call buffer (measured)</th></tr>
+      <tr><th>Memory</th><th>What it holds in this build</th><th>Speed for a 250 KB read-every-call buffer (measured)</th></tr>
       <tr><td><strong>Internal SRAM</strong></td><td>Arenas, stacks, DMA buffers, kernel state</td><td>Fastest. Too small for the weights alongside everything else</td></tr>
       <tr><td><strong>External PSRAM</strong></td><td>Model weights copied at boot, queue buffers, audio pool</td><td>About 3 to 4 times faster than flash for the same reads</td></tr>
       <tr><td><strong>Flash</strong></td><td>Program code, the model image, settings</td><td>Slowest for read-every-call data, because each read goes through a small cache over a serial bus</td></tr>
     </table></div>
 
-    <h2>2. Question one: does the fast path apply to my data?</h2>
-    <p>Optimised kernels often have a fast path with conditions. On the ESP32-S3 kernel we used for fully connected layers, the fast path is taken only when all of these hold:</p>
+    <h2>2. Question one: does the fast path apply to the data?</h2>
+    <p>Optimised kernels often have a fast path with conditions. On the ESP32-S3 kernel used for fully connected layers, the fast path is taken only when all of these hold:</p>
     <div class="table-scroll"><table>
       <tr><th>Condition</th><th>Why it matters</th></tr>
       <tr><td>Filter (weight) offset is zero</td><td>A non-zero offset needs a correction term</td></tr>
       <tr><td>Row length is at least 16</td><td>Shorter rows use the scalar path</td></tr>
       <tr><td>Input pointer is 16-byte aligned</td><td>An unaligned input falls back to a different routine</td></tr>
     </table></div>
-    <p>Our input zero point was −13, so the input offset was 13. The kernel then re-summed every weight row on every call before doing the multiply-accumulates. In the layer benchmark, the production call took <strong>32.7 ms</strong> (measured), and its output matched the reference kernel on all 128 outputs (measured).</p>
+    <p>The input zero point was −13, so the input offset was 13. The kernel then re-summed every weight row on every call before doing the multiply-accumulates. In the layer benchmark, the production call took <strong>32.7 ms</strong> (measured), and its output matched the reference kernel on all 128 outputs (measured).</p>
     <p>The repeated pass can be removed without changing the model. Each weight row's sum depends only on the weights, so it can be computed once at start-up and folded into the bias. The kernel then runs with a zero input offset, and the arithmetic gives the same integers. A test build with this change ran at a stage-1 inference median of 4.59 ms on silence (measured, 1,475 windows). Its verify build matched the reference kernel on every silence call (measured, zero mismatches). Speech has not been checked yet, so this is not yet a production change.</p>
     <div class="lesson-callout warn"><strong>Check your own kernel.</strong> Read the conditions in the kernel source for your chip and your library version. A correct result is not evidence that the fast path ran. Measure it.</div>
 
@@ -164,7 +164,7 @@
     <p>These are measured, with the production input offset. With the weights in internal SRAM the layer took 1.15 ms, about 4.4 cycles per multiply-accumulate (calculated from the measured cycle count). With the weights in flash it took 8.1 ms, about seven times longer for the same arithmetic. The memory path is a large part of the time.</p>
 
     <h2>4. Question three: where should data read on every call live?</h2>
-    <p>Our pattern: copy the model bytes into PSRAM once at boot, and let the interpreter read them from there. The graph, the arithmetic and the arena do not change, so no retraining is needed.</p>
+    <p>The pattern: copy the model bytes into PSRAM once at boot, and let the interpreter read them from there. The graph, the arithmetic and the arena do not change, so no retraining is needed.</p>
     <div class="table-scroll"><table>
       <tr><th>Whole stage-1 pipeline, silence capture</th><th>Stage 1 per window (median)</th><th>Inference CPU share</th></tr>
       <tr><td>Weights in flash, ESP-NN on</td><td class="num">32.9 ms (measured)</td><td class="num">20.4% (measured)</td></tr>
@@ -177,21 +177,21 @@
     <ul>
       <li><strong>DMA buffers and descriptors.</strong> The peripheral needs them, and they cannot sit in external RAM.</li>
       <li><strong>Task stacks.</strong> Keep them internal and size them from measured high-water marks.</li>
-      <li><strong>The hot arena.</strong> Our stage-1 arena was reserved at 32 KB and is now 16 KB. It uses 3,904 bytes at boot (measured), so the reservation is about four times the use.</li>
+      <li><strong>The hot arena.</strong> The stage-1 arena was reserved at 32 KB and is now 16 KB. It uses 3,904 bytes at boot (measured), so the reservation is about four times the use.</li>
     </ul>
-    <p>Move the things that are large, read rarely or in bulk, or only passed between tasks: weights, feature frames, and the queue buffers. Our inference queue carried 7.8 KB copies of each window. It now passes pointers into a six-slot PSRAM pool (calculated: about 47 KB moved out of internal SRAM, together with about 16 KB of arena reduction).</p>
+    <p>Move the things that are large, read rarely or in bulk, or only passed between tasks: weights, feature frames, and the queue buffers. The inference queue carried 7.8 KB copies of each window. It now passes pointers into a six-slot PSRAM pool (calculated: about 47 KB moved out of internal SRAM, together with about 16 KB of arena reduction).</p>
 
     <h2>6. Question five: how do you prove the change is safe?</h2>
-    <p>Run the same reference test vectors on the new layout and compare every output. After moving the weights and the queue, our device reproduced the reference on 14 of 14 runs (measured), with no input mismatches and no errors. Any difference in a score would be a finding; none appeared.</p>
+    <p>Run the same reference test vectors on the new layout and compare every output. After moving the weights and the queue, the device reproduced the reference on 14 of 14 runs (measured), with no input mismatches and no errors. Any difference in a score would be a finding; none appeared.</p>
     <p>The ESP-NN result also reversed when the weights moved. With flash weights, ESP-NN on was slower (32.9 ms against 19.4 ms with the reference kernel). With PSRAM weights, ESP-NN on was faster (11.6 ms against 16.9 ms, both measured on silence). The kernel was never the problem; the memory path decided which kernel won. Measure both kernels after any placement change.</p>
 
     <h2>7. Question six: what happens when it fails?</h2>
-    <p>We tested the failure path on purpose, and it exposed a real defect. With the arena set below the model's need, the model initialisation failed and logged an error. The rest of the firmware kept capturing and processing audio, but no inference ran. Windows were dropped with no clear fault.</p>
-    <p>The fix has two parts. Initialisation failure stops the device before any capture starts, with a message that repeats. A run of consecutive dropped windows sets a fault flag. We tested the drop path by stalling the consumer for six seconds: the fault was raised after 20 consecutive drops, and processing resumed afterwards.</p>
-    <div class="lesson-callout warn"><strong>A counter can hide the fault it should report.</strong> Our first version reset the consecutive-drop count before every send attempt, so the count never reached 20. The stall test caught it. Test the path that is supposed to report the fault, not only the path that works.</div>
+    <p>The failure path was tested on purpose, and it exposed a real defect. With the arena set below the model's need, the model initialisation failed and logged an error. The rest of the firmware kept capturing and processing audio, but no inference ran. Windows were dropped with no clear fault.</p>
+    <p>The fix has two parts. Initialisation failure stops the device before any capture starts, with a message that repeats. A run of consecutive dropped windows sets a fault flag. The drop path was tested by stalling the consumer for six seconds: the fault was raised after 20 consecutive drops, and processing resumed afterwards.</p>
+    <div class="lesson-callout warn"><strong>A counter can hide the fault it should report.</strong> The first version reset the consecutive-drop count before every send attempt, so the count never reached 20. The stall test caught it. Test the path that is supposed to report the fault, not only the path that works.</div>
 
-    <h2>8. The combinations we measured</h2>
-    <p>The placement and the kernel interact, so we measured them as pairs, on the same captures. Each cell is the median stage-1 time per window in a silence capture, measured.</p>
+    <h2>8. The combinations measured</h2>
+    <p>The placement and the kernel interact, so they were measured as pairs, on the same captures. Each cell is the median stage-1 time per window in a silence capture, measured.</p>
     <div class="table-scroll"><table>
       <tr><th>Weights located in</th><th>ESP-NN on</th><th>ESP-NN off (reference kernel)</th></tr>
       <tr><td><strong>Flash</strong></td><td class="num">32.9 ms</td><td class="num">19.4 ms</td></tr>
@@ -204,16 +204,16 @@
     <h2>9. Lab: check your own model by hand</h2>
     <p>No board is needed. Use your model's numbers.</p>
     <ol>
-      <li>Count the bytes of the weights that are read on every call. For our stage-1 layer: 1,950 inputs times 128 outputs, one byte each, is 249,600 bytes.</li>
+      <li>Count the bytes of the weights that are read on every call. For the stage-1 layer: 1,950 inputs times 128 outputs, one byte each, is 249,600 bytes.</li>
       <li>Read the input zero point and the weight zero point from the model. If the input zero point is not zero, the input offset is not zero, so check the fast-path table in question two.</li>
       <li>Decide the placement. If the weights are larger than your free internal SRAM, they go in PSRAM if you have it, and in flash if not.</li>
-      <li>Estimate the time from measured timing, not from a guess. Our layer took 32.7 ms with its weights in flash and the production offset (measured). Dividing the 249,600 weight bytes by that time gives about 7.6 MB/s. That is an upper bound on the flash path, because the time also includes the arithmetic and the offset pass. This is a scenario for your board, not a measurement of it.</li>
+      <li>Estimate the time from measured timing, not from a guess. The layer took 32.7 ms with its weights in flash and the production offset (measured). Dividing the 249,600 weight bytes by that time gives about 7.6 MB/s. That is an upper bound on the flash path, because the time also includes the arithmetic and the offset pass. This is a scenario for your board, not a measurement of it.</li>
       <li>Compare your estimate with a measurement before you trust it.</li>
     </ol>
 
     <h2>10. Beyond placement: tile the weights and overlap the copy</h2>
-    <p>When the weights stay in PSRAM, the fully connected layer reads them on every window. We tried reading them in tiles instead: 16 output channels at a time, copied into internal SRAM, and computed there. With a second tile buffer, the copy of the next tile runs in the background (GDMA, burst 64) while the current tile is computed. Measured on silence, stage-1 median:</p>
-    <p><strong>Single or double buffer.</strong> With one buffer, the copy of a tile and its compute run one after the other, so each tile costs the copy time plus the compute time. With two buffers, the copy of the next tile runs while the current tile is computed, so each tile costs about the longer of the two. The first tile copy always runs before the overlap starts. We measured the two-buffer version. We did not measure a one-buffer DMA version, so the gain from overlap alone is calculated, not measured: about 2.7 ms per layer from the copy and compute times.</p>
+    <p>When the weights stay in PSRAM, the fully connected layer reads them on every window. Reading them in tiles was tried instead: 16 output channels at a time, copied into internal SRAM, and computed there. With a second tile buffer, the copy of the next tile runs in the background (GDMA, burst 64) while the current tile is computed. Measured on silence, stage-1 median:</p>
+    <p><strong>Single or double buffer.</strong> With one buffer, the copy of a tile and its compute run one after the other, so each tile costs the copy time plus the compute time. With two buffers, the copy of the next tile runs while the current tile is computed, so each tile costs about the longer of the two. The first tile copy always runs before the overlap starts. The two-buffer version was measured. A one-buffer DMA version was not measured, so the gain from overlap alone is calculated, not measured: about 2.7 ms per layer from the copy and compute times.</p>
     <div class="table-scroll"><table>
       <tr><th>Build</th><th class="num">Median</th><th>How it was obtained</th></tr>
       <tr><td>Production, weights read from PSRAM</td><td class="num">11.28 ms</td><td>Measured, 2,977 windows</td></tr>
@@ -237,7 +237,7 @@
       <li><strong>A zero input offset in the model is a different change.</strong> Setting the input zero point to 0 changes the model's outputs. It was rejected because it gave false commands in silence, so no speed-up is claimed for that model.</li>
       <li><strong>PSRAM must be present.</strong> The pattern assumes an external RAM part. Without one, the flash layout is the fallback, at about three times the per-window time.</li>
       <li><strong>Speech timing is not in this article.</strong> The timing figures are from silence captures. Speech runs are a separate step.</li>
-      <li><strong>Upstream kernel gaps.</strong> Reports against the ESP-NN project describe a related input-offset gap on another chip, and an open S3 issue about the fully connected path. We read them; we did not verify a fix.</li>
+      <li><strong>Upstream kernel gaps.</strong> Reports against the ESP-NN project describe a related input-offset gap on another chip, and an open S3 issue about the fully connected path. They were read; no fix was verified.</li>
     </ul>
 
     <h2>Summary</h2>

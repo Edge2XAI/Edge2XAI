@@ -287,7 +287,7 @@
 
     <h3>Checking the calculated figures against the device</h3>
     <p>Take the KPI build, since it is the one that reports memory. Its three internal heap regions total 301,380 bytes at boot. Within one run, the lowest free internal memory was 207,507 bytes. So at least 93,873 bytes of internal memory was in use at the worst moment. That is a lower bound: the true peak is at least this. The product image's boot regions total 305,844 bytes, because its first region is about 4.5 KB larger; the product image has no run-time memory lines to measure the low-water mark.</p>
-    <p>The heap items we can account for add up to about 66 KB on the product image: stacks 20,480 bytes, the frame pool 6,560 bytes, the feature window tensor 7,800 bytes and the inference queue 31,328 bytes. The KPI build adds a 4,096-byte reporter stack, for about 70 KB. Against the lower bound of about 94 KB, about 23 KB is not yet attributed. The likely candidates are the audio driver's DMA buffers, the system task stacks, and the UART buffers. Naming them is a measurement job, not a guess to publish.</p>
+    <p>The heap items that can be accounted for add up to about 66 KB on the product image: stacks 20,480 bytes, the frame pool 6,560 bytes, the feature window tensor 7,800 bytes and the inference queue 31,328 bytes. The KPI build adds a 4,096-byte reporter stack, for about 70 KB. Against the lower bound of about 94 KB, about 23 KB is not yet attributed. The likely candidates are the audio driver's DMA buffers, the system task stacks, and the UART buffers. Naming them is a measurement job, not a guess to publish.</p>
 
     <div class="lesson-callout warn">
       <strong>Three numbers for internal RAM, and they measure different things.</strong> The memory report divides the static RAM by 327,680 bytes, the board figure the build tool uses. The linker places data and heap in a DRAM address range from 0x3FC88000 to 0x3FCF0000, which is 416 KiB. At boot the device lists three internal heap regions that total 305,844 bytes. Static RAM (93,052 bytes) and the heap regions together come to about 399 KB, so the report's percentages are relative to a smaller base than the chip's data RAM. Pick one definition before you set a limit, and write it down.
@@ -487,7 +487,7 @@ python C:\path\to\kit\host\artifacts\model_static_analysis.py --project C:\path\
     <aside class="lesson-callout" aria-labelledby="ctaTitle" style="margin-top:48px;padding:22px 24px">
       <h2 id="ctaTitle" style="margin-top:0;font-size:1.3rem">Building an embedded ML product?</h2>
       <p>Edge2XAI works with engineering teams on the parts of an embedded ML product that are hard to get right: memory and resource budgets, model handoff, on-device measurement, and the training that goes with them. It also works with universities on reproducible labs.</p>
-      <p>If you are defining a product, bring its constraints: the chip you are considering, the models, the latency and memory limits. We will tell you what we would measure first, and what would be a reasonable scope.</p>
+      <p>If you are defining a product, bring its constraints: the chip you are considering, the models, the latency and memory limits. Edge2XAI will set out what to measure first, and what would be a reasonable scope.</p>
       <p style="margin-bottom:0"><a class="btn btn-primary" href="../contact.html">Contact Edge2XAI</a> &nbsp; <a href="mailto:info@edge2xai.com" class="text-link">info@edge2xai.com</a></p>
     </aside>
   </article>

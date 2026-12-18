@@ -101,7 +101,7 @@
     </figure>
 
     <h2>2. A tiny example you can check by hand</h2>
-    <p>Imagine a neuron that looks at only four audio features. Its score is the sum of activation times weight for each feature. Here the weights are illustrative, not taken from our model:</p>
+    <p>Imagine a neuron that looks at only four audio features. Its score is the sum of activation times weight for each feature. Here the weights are illustrative, not taken from the model:</p>
     <div class="table-scroll"><table>
       <tr><th>Feature</th><th class="num">Activation (sound "mute")</th><th class="num">Weight</th><th class="num">Product</th></tr>
       <tr><td>1</td><td class="num">0.8</td><td class="num">0.9</td><td class="num">0.72</td></tr>
@@ -113,7 +113,7 @@
     <p>Now say <em>up</em> instead. The weights stay the same, but the activations change: <code>0.2, 0.3, 0.9, 0.1</code>. The score becomes <code>0.18 + 0.24 − 0.45 + 0.07 = 0.04</code>. Same weights, different inputs, different answer. That is inference.</p>
     <p>Each multiply-and-add is a <strong>MAC</strong> (multiply-accumulate). Counting MACs is the simplest way to estimate how much work a model does.</p>
 
-    <h2>3. Our real model in numbers</h2>
+    <h2>3. The real model in numbers</h2>
     <p>The voice-command model has three layers:</p>
     <div class="table-scroll"><table>
       <tr><th>Layer</th><th class="num">Values</th><th class="num">Weights into this layer</th></tr>
@@ -149,11 +149,11 @@
 <svg viewBox="0 0 760 230" role="img" aria-label="Weights in flash are 251 KB at 8-bit and 503 KB at 16-bit; the input buffer in RAM is 2 KB at 8-bit and 4 KB at 16-bit"><text class="dg-small" x="0" y="20" font-weight="600">FLASH (weights)</text><text x="0" y="46" font-size="13">8-bit weights</text><rect class="dg-box" x="170" y="30" width="229.8" height="24" rx="4"/><text class="dg-small dg-mono" x="407.8" y="46" font-size="12">251,264 B</text><text x="0" y="84" font-size="13">16-bit weights</text><rect class="dg-warn" x="170" y="68" width="459.5" height="24" rx="4"/><text class="dg-small dg-mono" x="637.5" y="84" font-size="12">502,528 B</text><text class="dg-small" x="0" y="122" font-weight="600">RAM (input buffer)</text><text x="0" y="148" font-size="13">8-bit input</text><rect class="dg-accent" x="170" y="132" width="3.0" height="24" rx="4"/><text class="dg-small dg-mono" x="181.0" y="148" font-size="12">1,950 B</text><text x="0" y="186" font-size="13">16-bit input</text><rect class="dg-accent" x="170" y="170" width="3.6" height="24" rx="4"/><text class="dg-small dg-mono" x="181.6" y="186" font-size="12">3,900 B</text><text class="dg-small" x="0" y="222">Same scale for all four bars. The 16-bit input adds about 2 KB of RAM; 16-bit weights would add about 251 KB of flash.</text></svg>
     <figcaption>Figure 4. The same scale for every bar. The weights dominate the stored model (in flash, and the same bytes again in PSRAM in the production build); the input buffer is small. Logical activation counts are not the peak RAM of the runtime.</figcaption>
     </figure>
-    <div class="lesson-callout"><strong>The key comparison.</strong> Moving our input from 8 to 16 bits adds about 2 KB of RAM. Moving every weight from 8 to 16 bits would add about 251 KB to the flash image and the same again to the PSRAM copy. Activations are a small part of this model's memory; weights are the big part.</div>
+    <div class="lesson-callout"><strong>The key comparison.</strong> Moving the input from 8 to 16 bits adds about 2 KB of RAM. Moving every weight from 8 to 16 bits would add about 251 KB to the flash image and the same again to the PSRAM copy. Activations are a small part of this model's memory; weights are the big part.</div>
     <p>A word of caution: the sum of all activation values (2,104 logical values for this model) is not the peak RAM your runtime needs. Scratch buffers, alignment and the runtime's own bookkeeping all add to it. Always measure the arena.</p>
 
     <h2>5. Memory is capacity; computation is recurring work</h2>
-    <p>Memory is a one-time reservation. Computation is paid again on every inference. Our model runs about ten times per second (a new window every 100 ms), and each run performs the same 251,264 MACs:</p>
+    <p>Memory is a one-time reservation. Computation is paid again on every inference. The model runs about ten times per second (a new window every 100 ms), and each run performs the same 251,264 MACs:</p>
     <div class="table-scroll"><table>
       <tr><th>Duration</th><th class="num">MAC operations, if inference keeps up</th><th class="num">Extra input RAM from 16-bit input</th></tr>
       <tr><td>One inference</td><td class="num">251,264</td><td class="num">1,950 B (fixed)</td></tr>
@@ -179,17 +179,17 @@
       <tr><td>16-bit input × 8-bit weight</td><td>32,767 × 127 = 4,161,409</td><td class="num">8,114,747,550</td><td>No</td></tr>
     </table></div>
     <p>A 16-bit path therefore needs a 64-bit accumulator. The extra cost is in the arithmetic, not in memory: one accumulator is reused for all 1,950 products of a neuron, so it adds only a few bytes of state.</p>
-    <div class="lesson-callout warn"><strong>A wider number is not automatically slower.</strong> A single 16-bit multiplication is no slower than an 8-bit one on paper. The risk is that a faster path is lost. In the TFLM version we used, the chip library provides an optimized kernel for our 8-bit fully connected layer, but the 16-bit-input path runs on a general kernel. We did not measure how much slower that is, because the 16-bit build did not produce correct output on the board (section 8).</div>
+    <div class="lesson-callout warn"><strong>A wider number is not automatically slower.</strong> A single 16-bit multiplication is no slower than an 8-bit one on paper. The risk is that a faster path is lost. In the TFLM version used, the chip library provides an optimized kernel for the 8-bit fully connected layer, but the 16-bit-input path runs on a general kernel. How much slower that is has not been measured, because the 16-bit build did not produce correct output on the board (section 8).</div>
 
     <h2>7. Does more precision help? Find the error before you fix it</h2>
-    <p>Our first idea was simple. The model's inputs are 1,950 numbers rounded to 8 bits. The words <em>mute</em> and <em>up</em> can produce similar numbers, and rounding may merge them. With a made-up scale of 0.01 for illustration, two features of 10.2 and 10.5 would become 1,020 and 1,050, and stay different. At 8 bits with our real input scale of about 0.8669, both round to the same value.</p>
-    <p>That idea is reasonable, but it is a hypothesis, so we measured each quantization step separately:</p>
+    <p>The first idea was simple. The model's inputs are 1,950 numbers rounded to 8 bits. The words <em>mute</em> and <em>up</em> can produce similar numbers, and rounding may merge them. With a made-up scale of 0.01 for illustration, two features of 10.2 and 10.5 would become 1,020 and 1,050, and stay different. At 8 bits with the real input scale of about 0.8669, both round to the same value.</p>
+    <p>That idea is reasonable, but it is a hypothesis, so each quantization step was measured separately:</p>
     <div class="table-scroll"><table>
       <tr><th>Step that is quantized</th><th class="num">Accuracy cost on the test windows</th></tr>
       <tr><td>Input features only</td><td class="num">0.03 points</td></tr>
       <tr><td>Output scores (logits) only</td><td class="num">3.16 points</td></tr>
     </table></div>
-    <p>The input rounding costs almost nothing. The output scores hold most of the loss. A 16-bit candidate helped because it kept the output in higher precision, not because its input was wider. Our first explanation was wrong, and the measurement showed where the error really lived.</p>
+    <p>The input rounding costs almost nothing. The output scores hold most of the loss. A 16-bit candidate helped because it kept the output in higher precision, not because its input was wider. The first explanation was wrong, and the measurement showed where the error really lived.</p>
     <figure class="lesson-figure">
 <svg viewBox="0 0 760 150" role="img" aria-label="Accuracy cost of quantizing input versus output scores"><text x="0" y="40" font-size="13">Input features only</text><rect class="dg-accent" x="210" y="26" width="4.7" height="22" rx="4"/><text class="dg-small dg-mono" x="222.7" y="42" font-size="12">0.03 points</text><text x="0" y="98" font-size="13">Output scores only</text><rect class="dg-warn" x="210" y="84" width="430" height="22" rx="4"/><text class="dg-small dg-mono" x="650" y="100" font-size="12">3.16 points</text><text class="dg-small" x="0" y="140">Bars drawn to the same scale. Measured on the test windows.</text></svg>
     <figcaption>Figure 5. Where the accuracy loss came from. Rounding the input cost almost nothing; rounding the output scores cost most of it.</figcaption>
@@ -197,8 +197,8 @@
     <div class="lesson-takeaway"><strong>Lesson:</strong> before you spend time or memory on a fix, measure which step causes the error. A reasonable-sounding cause can be the wrong one.</div>
 
     <h2>8. What happened on the board</h2>
-    <p>The 16-bit candidate passed the checks we ran on the PC. On the ESP32-S3 it failed in a way that was easy to miss. For a silent input, all 13 output classes came back with the same probability, 0.07693 (one in thirteen). With every score equal, the code picks the first class, and that looked like a correct "silence" result.</p>
-    <p>Our boot self-test had the same blind spot. It checked only that the top class was silence, so the tie passed. We then changed the test to require a clear margin between silence and the next class, and the 16-bit build now fails the test as it should.</p>
+    <p>The 16-bit candidate passed the checks run on the PC. On the ESP32-S3 it failed in a way that was easy to miss. For a silent input, all 13 output classes came back with the same probability, 0.07693 (one in thirteen). With every score equal, the code picks the first class, and that looked like a correct "silence" result.</p>
+    <p>The boot self-test had the same blind spot. It checked only that the top class was silence, so the tie passed. The test was then changed to require a clear margin between silence and the next class, and the 16-bit build now fails the test as it should.</p>
     <figure class="lesson-figure">
 <svg viewBox="0 0 690 150" role="img" aria-label="How the 16-bit build looked correct on the PC and wrong on the board"><defs><marker id="dgArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#12909e"/></marker></defs><rect class="dg-box" x="10" y="20" width="120" height="90" rx="10"/><text x="70.0" y="50" text-anchor="middle" font-size="17" font-weight="600">PC check</text><text class="dg-small" x="70.0" y="74" text-anchor="middle" font-size="14">passes</text><path class="dg-arrow" d="M133,65 L143,65"/><rect class="dg-warn" x="146" y="20" width="120" height="90" rx="10"/><text x="206.0" y="50" text-anchor="middle" font-size="17" font-weight="600">Board</text><text class="dg-small" x="206.0" y="74" text-anchor="middle" font-size="14">zero input</text><path class="dg-arrow" d="M269,65 L279,65"/><rect class="dg-warn" x="282" y="20" width="120" height="90" rx="10"/><text x="342.0" y="50" text-anchor="middle" font-size="17" font-weight="600">13 scores</text><text class="dg-small" x="342.0" y="74" text-anchor="middle" font-size="14">all 0.07693</text><path class="dg-arrow" d="M405,65 L415,65"/><rect class="dg-warn" x="418" y="20" width="120" height="90" rx="10"/><text x="478.0" y="50" text-anchor="middle" font-size="17" font-weight="600">argmax</text><text class="dg-small" x="478.0" y="74" text-anchor="middle" font-size="14">first class wins</text><path class="dg-arrow" d="M541,65 L551,65"/><rect class="dg-accent" x="554" y="20" width="120" height="90" rx="10"/><text x="614.0" y="50" text-anchor="middle" font-size="17" font-weight="600">Self-test</text><text class="dg-small" x="614.0" y="74" text-anchor="middle" font-size="14">needs margin</text><text class="dg-small" x="10" y="140" font-size="13">A tie passed the old self-test. The fix requires a clear margin between silence and the next class.</text></svg>
     <figcaption>Figure 7. How a wrong output looked right. A tie resolves to the first class, which here was silence.</figcaption>
@@ -210,7 +210,7 @@
         <li>Do not time a build whose output is wrong. Its speed describes a different computation. The 16-bit timing from that build is not a valid comparison.</li>
       </ul>
     </div>
-    <p>The cause was not found. The runtime version we use does not let us read internal tensors, so the problem is still open. The 2× and 3× slowdown figures in the next sections are scenarios, not measurements.</p>
+    <p>The cause was not found. The runtime version in use does not expose internal tensors, so the problem is still open. The 2× and 3× slowdown figures in the next sections are scenarios, not measurements.</p>
 
     <h2>9. The real-time budget: a 100 ms loop</h2>
     <p>A new window arrives every 100 ms. If one inference takes longer than that, windows wait in a queue, and when the queue is full, new windows are dropped. A late or missing window means a late or missing command.</p>
@@ -241,10 +241,10 @@
     <h2>11. The mental model to keep</h2>
     <div class="table-scroll"><table>
       <tr><th>Question</th><th>What it controls</th></tr>
-      <tr><td>How much knowledge must I store?</td><td>Weight count and weight precision (flash, copied to PSRAM at boot)</td></tr>
-      <tr><td>How much working memory do I need?</td><td>Activation count and precision (RAM)</td></tr>
-      <tr><td>How much arithmetic must I do?</td><td>Operation count (MACs), set by the architecture</td></tr>
-      <tr><td>How fast can my processor do that arithmetic?</td><td>Kernel efficiency, packing and accumulator width</td></tr>
+      <tr><td>How much knowledge must the device store?</td><td>Weight count and weight precision (flash, copied to PSRAM at boot)</td></tr>
+      <tr><td>How much working memory is needed?</td><td>Activation count and precision (RAM)</td></tr>
+      <tr><td>How much arithmetic must be done?</td><td>Operation count (MACs), set by the architecture</td></tr>
+      <tr><td>How fast can the processor do that arithmetic?</td><td>Kernel efficiency, packing and accumulator width</td></tr>
     </table></div>
     <p>These four are related but not interchangeable. A model can barely change in flash size and still take much longer to run, because it changed its computation path. Measure all four.</p>
 
@@ -263,7 +263,7 @@
       <p>No, if the architecture stays the same. The count stays at 251,264. What can change is how much time each operation takes.</p>
     </details>
     <details class="lesson-q">
-      <summary>Our first guess was that 8-bit input rounding confused <em>mute</em> and <em>up</em>. What did the measurement say?</summary>
+      <summary>The first guess was that 8-bit input rounding confused <em>mute</em> and <em>up</em>. What did the measurement say?</summary>
       <p>Input quantization cost only 0.03 accuracy points. Output score quantization cost 3.16 points. The output was the larger source of error.</p>
     </details>
     <details class="lesson-q">
@@ -286,7 +286,7 @@
       <tr><td>Arena</td><td>The block of RAM the TensorFlow Lite Micro runtime reserves for activations and scratch space.</td></tr>
       <tr><td>Bias</td><td>A learned number added to a neuron's sum before the output is used.</td></tr>
       <tr><td>Cadence</td><td>How often inference runs. Here, one window every 100 ms.</td></tr>
-      <tr><td>Flash</td><td>Non-volatile program memory. Model weights are stored here in our firmware, and in the production build they are copied to PSRAM at boot.</td></tr>
+      <tr><td>Flash</td><td>Non-volatile program memory. Model weights are stored here in the firmware, and in the production build they are copied to PSRAM at boot.</td></tr>
       <tr><td>Kernel</td><td>The code that performs one operation, such as a fully connected layer.</td></tr>
       <tr><td>Logit</td><td>A raw output score before it is turned into a probability.</td></tr>
       <tr><td>MAC</td><td>Multiply-accumulate: one multiplication and one addition into a running total.</td></tr>

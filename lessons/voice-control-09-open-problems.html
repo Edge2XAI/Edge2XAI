@@ -50,9 +50,9 @@
     <div class="lesson-callout">
       <p><strong>What this article is.</strong> A status report built as a reusable method. For each open area it shows:</p>
       <ul>
-        <li><strong>What we designed</strong>, with its limits written down before testing.</li>
-        <li><strong>What each test stage taught us</strong>, including the results that went against the design.</li>
-        <li><strong>How we fixed it and re-certified it</strong>, or why it is still open.</li>
+        <li><strong>Design intent</strong>, with its limits written down before testing.</li>
+        <li><strong>What each test stage showed</strong>, including the results that went against the design.</li>
+        <li><strong>How the design was adjusted and re-certified it</strong>, or why it is still open.</li>
         <li><strong>What the next project can reuse</strong>, and a take-home.</li>
       </ul>
       <p>The device is the voice-command device from the earlier lessons. The method is not tied to it.</p>
@@ -127,11 +127,11 @@
     </figure>
 
     <h2>1. Recognition: each command, every session</h2>
-    <h3>What we designed</h3>
-    <p>Each command must fire at least 9 times in 10, measured over 30 utterances across two sessions. We set a fixed count and a fixed spoken order, and every capture carries timestamps, so a missed word can be traced to a window.</p>
-    <h3>What testing taught us, stage by stage</h3>
+    <h3>Design intent</h3>
+    <p>Each command must fire at least 9 times in 10, measured over 30 utterances across two sessions. A fixed count and a fixed spoken order, and every capture carries timestamps, so a missed word can be traced to a window.</p>
+    <h3>What testing showed, stage by stage</h3>
     <ul><li><strong>First board sessions: Up fired 7 of 15.</strong> The router dropped the latch because the last qualifying vote was older than the allowed gap.</li><li><strong>Fix tested: the Up gap was raised from 300 to 600 ms.</strong> Up fired 15 of 15 in one session, with no false commands in ten minutes of silence.</li><li><strong>Down: 10 of 10 in three later sessions, 7 of 10 in one.</strong> Steady and fast pacing both scored 10 of 10. The one miss came from uneven spacing, but that is not yet tested, so the cause is open.</li><li><strong>A wrong-build analysis was caught and withdrawn.</strong> One log came from a test build with a different input setting. Its figures were excluded, and the register now names the build for every result.</li><li><strong>Stop and Halt both send mute.</strong> Clean sessions gave 9 and 10 of 10 as mute. The events cannot say which word was spoken, so the question is open at the product level.</li><li><strong>One Up came out as mute in a clean session.</strong> Its windows were split between mute and volume_up, so the confusion is in the scores, not in the router.</li></ul>
-    <h3>How we fixed it and re-certified</h3>
+    <h3>How the design was adjusted and re-certified</h3>
     <p>Up is at 9 of 10 in two clean sessions, which is 20 utterances. The agreed rule needs 30 across two sessions, so Up is not yet certified. Down is certified for three sessions out of four. A noisy session was marked and excluded, not counted, and was rerun in a quiet room.</p>
     <h3>What the next project can reuse</h3>
     <p>The fixed-count protocol, the timestamped capture, the burst-matching script, and the rule that a noisy session is marked and rerun. Any command recogniser needs the same four things.</p>
@@ -167,44 +167,44 @@
     </figure>
 
     <h2>2. Silence: false commands without speech</h2>
-    <h3>What we designed</h3>
-    <p>Silence must produce at most one false command in ten minutes. A gate on the audio level was an obvious way to get there, so we designed a candidate, and planned to switch it on only if speech still passed.</p>
-    <h3>What testing taught us, stage by stage</h3>
+    <h3>Design intent</h3>
+    <p>Silence must produce at most one false command in ten minutes. A gate on the audio level was an obvious way to get there, so a candidate was designed, and planned to switch it on only if speech still passed.</p>
+    <h3>What testing showed, stage by stage</h3>
     <ul><li><strong>A mean-level gate blocked speech.</strong> Quiet words fell under the threshold, so it was rejected.</li><li><strong>A peak-level gate at minus 34 dBFS removed 98% of silence.</strong> Three false commands still passed, so the gate did not meet the limit alone.</li><li><strong>Model-level false commands were a separate problem.</strong> Two model variants gave 13 and 8 false commands in ten minutes of silence, so they were rejected (chapter 3).</li></ul>
-    <h3>How we fixed it and re-certified</h3>
+    <h3>How the design was adjusted and re-certified</h3>
     <p>The production build passed one ten-minute silence run, with at most one false command. The gate stays off. Wider silence runs in other rooms, and a speech check for any gate, are still open.</p>
     <h3>What the next project can reuse</h3>
     <p>A gate is a design choice to test on the thing it must not block. Test it on speech before you test it on silence, and keep it off until both pass.</p>
     <div class="lesson-callout"><p><strong>Take home.</strong> A filter that works on the test you chose can still fail the test you need. Check the thing the filter must not block first.</p></div>
 
     <h2>3. Model choices: calibration, width and training</h2>
-    <h3>What we designed</h3>
+    <h3>Design intent</h3>
     <p>The design keeps the post-training INT8 model, with the input zero point at minus 13, ESP-NN on and weights in PSRAM. Every alternative was tested against that baseline, and changed only if it met the limits.</p>
-    <h3>What testing taught us, stage by stage</h3>
+    <h3>What testing showed, stage by stage</h3>
     <ul><li><strong>Calibration result depends on the random sample.</strong> With 50 windows the mean was 94%. With 5,000, it fell to 68%, and some runs collapsed to around 57% because a few extreme windows set the range.</li><li><strong>Filtering the extremes stabilised it.</strong> Removing 0.19% of the windows kept every filtered run at or above 88.6%, offline.</li><li><strong>A wider hidden layer gained little.</strong> Width 256 gained 0.3 points overall for twice the weights and work. Its volume_up gain came from one seed, offline.</li><li><strong>Training for INT8 from the start (quantisation-aware) gave false commands and failed the boot self-test.</strong> It was rejected for now.</li><li><strong>Zero point 0 looked faster (4.7 ms) but gave 13 false commands in ten minutes.</strong> Speed that changes the output is a different model, so it was rejected.</li></ul>
-    <h3>How we fixed it and re-certified</h3>
+    <h3>How the design was adjusted and re-certified</h3>
     <p>The production model did not change. The calibration and width results are recorded as experiments in the baseline register, with the build and the evidence path. The width question is closed unless a second seed confirms the volume_up gain.</p>
     <h3>What the next project can reuse</h3>
     <p>Keep a register of rejected options with the reason, the build and the number. Record the calibration recipe with the model, because the same code can give a different model from a different sample.</p>
     <div class="lesson-callout"><p><strong>Take home.</strong> Every alternative needs a stated reason for rejection. A faster or more accurate variant is not a candidate until its outputs and its silence behaviour are checked.</p></div>
 
     <h2>4. Timing and memory</h2>
-    <h3>What we designed</h3>
+    <h3>Design intent</h3>
     <p>The design uses a 100 ms window, a median under 50 ms for stage 1, and an inference share under 25% of the processor. Weights are copied to PSRAM at boot, and the optimised kernel is kept on.</p>
-    <h3>What testing taught us, stage by stage</h3>
+    <h3>What testing showed, stage by stage</h3>
     <ul><li><strong>Weight placement changed the time more than the kernel.</strong> With flash weights, the optimised kernel was slower (32.9 ms against 19.4 ms). With PSRAM weights, it was faster (11.6 ms against 16.9 ms).</li><li><strong>The worst case is what decides.</strong> A 30-minute run gave a median of 11.3 ms and a worst window of 13.2 ms.</li></ul>
-    <h3>How we fixed it and re-certified</h3>
+    <h3>How the design was adjusted and re-certified</h3>
     <p>The production build now meets the time limits in the runs made so far. The method and the full figures are in lesson 8, and the placement results are in the placement lesson.</p>
     <h3>What the next project can reuse</h3>
     <p>Plan the time from the deadline, not the speed. Measure the worst case in a long run before you accept a configuration.</p>
     <div class="lesson-callout"><p><strong>Take home.</strong> The deadline sets the budget. Check where the time goes before you optimise, and keep the worst case in the register.</p></div>
 
     <h2>5. What is not yet measured</h2>
-    <h3>What we designed</h3>
+    <h3>Design intent</h3>
     <p>The thresholds apply to every command and to every condition the product will meet. The design therefore lists each command and each condition as its own item, even if it has not been tested.</p>
-    <h3>What testing taught us, stage by stage</h3>
+    <h3>What testing showed, stage by stage</h3>
     <ul><li><strong>Unmute, Next, Back and Set A to D have not been measured with the protocol.</strong></li><li><strong>Stage-2 timing is not reported, and the longest timing run is 30 minutes.</strong></li><li><strong>All results come from one board, one room and one speaker.</strong></li><li><strong>The clean-build boot check is pending.</strong> The flash-size header was corrected by hand, so a clean build could still differ.</li></ul>
-    <h3>How we fixed it and re-certified</h3>
+    <h3>How the design was adjusted and re-certified</h3>
     <p>These items are open, and no result is claimed for them. They are listed in the register below, with the test that would settle each one.</p>
     <h3>What the next project can reuse</h3>
     <p>List the unmeasured items as explicitly as the measured ones. A product claim without its gaps is an overclaim.</p>
@@ -215,73 +215,73 @@
       <article class="open-card">
         <span class="chip chip-open">Partly met</span>
         <h3>Up recall</h3>
-        <p><strong>What we know.</strong> 9 of 10 in each of two clean sessions: 20 utterances. The agreed rule uses 30 across two sessions, so it is not yet complete. One Up came out as mute in one session.</p>
+        <p><strong>Known so far.</strong> 9 of 10 in each of two clean sessions: 20 utterances. The agreed rule uses 30 across two sessions, so it is not yet complete. One Up came out as mute in one session.</p>
         <p class="settles"><strong>What would settle it.</strong> Two more fixed-count sessions. Log each window, so a missed Up can be traced to a vote or a score.</p>
       </article>
       <article class="open-card">
         <span class="chip chip-open">One session below</span>
         <h3>Down recall</h3>
-        <p><strong>What we know.</strong> 10 of 10 in three later sessions at steady and fast pace. One earlier session scored 7 of 10 with uneven spacing. Pace did not explain it, and the cause is not yet found.</p>
+        <p><strong>Known so far.</strong> 10 of 10 in three later sessions at steady and fast pace. One earlier session scored 7 of 10 with uneven spacing. Pace did not explain it, and the cause is not yet found.</p>
         <p class="settles"><strong>What would settle it.</strong> A repeat of the uneven-spacing case on the production build, with per-window scores.</p>
       </article>
       <article class="open-card">
         <span class="chip chip-open">Open</span>
         <h3>Up mistaken for mute</h3>
-        <p><strong>What we know.</strong> In one clean session, an Up was emitted as mute. Its windows were split between mute and volume_up.</p>
+        <p><strong>Known so far.</strong> In one clean session, an Up was emitted as mute. Its windows were split between mute and volume_up.</p>
         <p class="settles"><strong>What would settle it.</strong> Count how often it recurs over the next sessions. Check whether the split is in the classifier scores.</p>
       </article>
       <article class="open-card">
         <span class="chip chip-open">Not separable</span>
         <h3>Stop and Halt</h3>
-        <p><strong>What we know.</strong> Both send mute. Stop and Halt each scored 9 or 10 of 10 as mute in clean sessions. The events alone cannot say which word was spoken.</p>
+        <p><strong>Known so far.</strong> Both send mute. Stop and Halt each scored 9 or 10 of 10 as mute in clean sessions. The events alone cannot say which word was spoken.</p>
         <p class="settles"><strong>What would settle it.</strong> A product decision on whether the host needs the word. If yes, a separate field or event, then a test.</p>
       </article>
       <article class="open-card">
         <span class="chip chip-open">Partly met</span>
         <h3>Silence false commands</h3>
-        <p><strong>What we know.</strong> The production build passed one ten-minute silence run with at most one false command. An energy gate blocks most silence but lets some through. It is not validated on speech.</p>
+        <p><strong>Known so far.</strong> The production build passed one ten-minute silence run with at most one false command. An energy gate blocks most silence but lets some through. It is not validated on speech.</p>
         <p class="settles"><strong>What would settle it.</strong> Silence runs in more than one room, and a speech check for any gate before it is switched on.</p>
       </article>
       <article class="open-card">
         <span class="chip chip-open">One draw</span>
         <h3>Model calibration</h3>
-        <p><strong>What we know.</strong> The INT8 result moves with the random calibration sample. A filtered sample is steadier offline. The production model has not been changed.</p>
+        <p><strong>Known so far.</strong> The INT8 result moves with the random calibration sample. A filtered sample is steadier offline. The production model has not been changed.</p>
         <p class="settles"><strong>What would settle it.</strong> Per-class and speech checks before any model change, with the recipe recorded with the model.</p>
       </article>
       <article class="open-card">
         <span class="chip chip-met">Decided: 128</span>
         <h3>Hidden layer width</h3>
-        <p><strong>What we know.</strong> A width of 256 gave 0.3 points more overall for twice the weights and work. The volume_up gain comes from one seed, offline.</p>
+        <p><strong>Known so far.</strong> A width of 256 gave 0.3 points more overall for twice the weights and work. The volume_up gain comes from one seed, offline.</p>
         <p class="settles"><strong>What would settle it.</strong> A second seed and a board test, only if the question comes back.</p>
       </article>
       <article class="open-card">
         <span class="chip chip-unmeasured">Not measured</span>
         <h3>Unmute, Next, Back, Set A to D</h3>
-        <p><strong>What we know.</strong> These commands have not been tested with the same protocol.</p>
+        <p><strong>Known so far.</strong> These commands have not been tested with the same protocol.</p>
         <p class="settles"><strong>What would settle it.</strong> The same fixed-count protocol for each command, in two sessions.</p>
       </article>
       <article class="open-card">
         <span class="chip chip-unmeasured">Not measured</span>
         <h3>Stage 2 and longer runs</h3>
-        <p><strong>What we know.</strong> Stage-2 timing is not reported. The longest timing run is 30 minutes.</p>
+        <p><strong>Known so far.</strong> Stage-2 timing is not reported. The longest timing run is 30 minutes.</p>
         <p class="settles"><strong>What would settle it.</strong> A profiler run on the production build, and a one-hour run.</p>
       </article>
       <article class="open-card">
         <span class="chip chip-open">Pending</span>
         <h3>Folded filter sum on speech</h3>
-        <p><strong>What we know.</strong> In a test build that moves the per-window weight-sum pass to start-up, the stage-1 inference median was 4.59 ms on silence, and the verify build matched the reference kernel on every silence call. Speech has not been checked, and the change is not in production.</p>
+        <p><strong>Known so far.</strong> In a test build that moves the per-window weight-sum pass to start-up, the stage-1 inference median was 4.59 ms on silence, and the verify build matched the reference kernel on every silence call. Speech has not been checked, and the change is not in production.</p>
         <p class="settles"><strong>What would settle it.</strong> A speech capture with zero mismatches against the reference kernel, then a per-operator profile of the same build.</p>
       </article>
       <article class="open-card">
         <span class="chip chip-unmeasured">Not measured</span>
         <h3>Other boards, rooms and speakers</h3>
-        <p><strong>What we know.</strong> All results come from one board, one room and one speaker.</p>
+        <p><strong>Known so far.</strong> All results come from one board, one room and one speaker.</p>
         <p class="settles"><strong>What would settle it.</strong> Two boards, two rooms and two speakers, with the same protocol.</p>
       </article>
       <article class="open-card">
         <span class="chip chip-open">Pending</span>
         <h3>Clean-build boot check</h3>
-        <p><strong>What we know.</strong> The flash-size header was corrected by hand. A clean build has not yet been checked on the board.</p>
+        <p><strong>Known so far.</strong> The flash-size header was corrected by hand. A clean build has not yet been checked on the board.</p>
         <p class="settles"><strong>What would settle it.</strong> A clean build and a boot check on the board.</p>
       </article>
     </div>
@@ -290,7 +290,7 @@
     <p>Copy this table into your project. Keep one row per open item, and update the status when a session changes it.</p>
     <div class="table-scroll">
       <table>
-        <tr><th>Item</th><th>Status</th><th>What we know (build, evidence)</th><th>What would settle it</th><th>Next session</th></tr>
+        <tr><th>Item</th><th>Status</th><th>Known (build, evidence)</th><th>What would settle it</th><th>Next session</th></tr>
         <tr><td>Up recall</td><td>Partly met</td><td>9 of 10 in two clean sessions; build named; logs kept</td><td>Two fixed-count sessions, same order</td><td>Date and log name</td></tr>
       </table>
     </div>
@@ -345,7 +345,7 @@
     <aside class="lesson-callout" aria-labelledby="ctaTitle" style="margin-top:48px;padding:22px 24px">
       <h2 id="ctaTitle" style="margin-top:0;font-size:1.3rem">Building an embedded ML product?</h2>
       <p>Edge2XAI works with engineering teams on the parts of an embedded ML product that are hard to get right: memory and resource budgets, model handoff, on-device measurement, and the training that goes with them. It also works with universities on reproducible labs.</p>
-      <p>If you are defining a product, bring its constraints: the chip you are considering, the models, the latency and memory limits. We will tell you what we would measure first, and what would be a reasonable scope.</p>
+      <p>If you are defining a product, bring its constraints: the chip you are considering, the models, the latency and memory limits. Edge2XAI will set out what to measure first, and what would be a reasonable scope.</p>
       <p style="margin-bottom:0"><a class="btn btn-primary" href="../contact.html">Contact Edge2XAI</a> &nbsp; <a href="mailto:info@edge2xai.com" class="text-link">info@edge2xai.com</a></p>
     </aside>
   </article>
