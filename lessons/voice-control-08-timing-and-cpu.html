@@ -2,11 +2,11 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="description" content="Timing and CPU of an embedded ML inference: the deadline, the budget, and the worst case, with measured figures for one voice-command device and a lab you can run without a board.">
+<meta name="description" content="CPU load of an embedded ML inference: estimate the work per window, check the chip and the memory, choose and test the options, and design the margin, with measured figures for one voice-command device.">
 <meta name="theme-color" content="#06152B">
 <meta name="color-scheme" content="light">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Timing and CPU: The Deadline and the Worst Case — Voice Control Series — Edge2XAI</title>
+<title>CPU load: Estimate First, Then Optimise — Voice Control Series — Edge2XAI</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -36,10 +36,10 @@
   <section class="lesson-hero">
     <div class="wrap lesson-hero-grid" style="grid-template-columns:1fr">
       <div class="lesson-copy">
-        <p class="breadcrumb"><a href="../index.html">Home</a> / <a href="index.html">Embedded ML Lessons</a> / <a href="voice-control-series.html">Voice control series</a> / Timing and CPU</p>
+        <p class="breadcrumb"><a href="../index.html">Home</a> / <a href="index.html">Embedded ML Lessons</a> / <a href="voice-control-series.html">Voice control series</a> / CPU load</p>
         <p class="eyebrow">Voice control series · Lesson 8</p>
-        <h1>Timing and CPU: <em>the deadline and the worst case.</em></h1>
-        <p class="lead">An inference is not fast or slow on its own. It has to finish before the next window arrives. This lesson shows how to set the deadline, the budget and the worst case, how one model moved from 33 ms to 11 ms by changing where its weights sit, and how to check the margin for your own device.</p>
+        <h1>CPU load: <em>estimate first, then optimise.</em></h1>
+        <p class="lead">An edge AI model runs on a small CPU that also handles audio, features and the rest of the product. Before you pick a faster kernel or a bigger chip, you need three answers: how many cycles the model needs per window, where its data sits in memory, and what hardware on the chip can help. This lesson follows one voice model on one microcontroller through those questions, from a rough estimate to the changes that were measured, and the ones that were rejected.</p>
         <p class="lesson-meta">About 20 minutes · No ML background needed · Example numbers come from one build; the lab needs no board</p>
       </div>
     </div>
@@ -48,14 +48,14 @@
   <article class="lesson-body">
 
     <div class="lesson-callout">
-      <p><strong>What this article is.</strong> A timing study of one inference, set out so that you can reuse the method:</p>
+      <p><strong>What this article is.</strong> A method for estimating the CPU load of an edge AI model, then reducing it with evidence. It uses one voice-command device as the worked example:</p>
       <ul>
-        <li><strong>What we designed</strong>: a deadline, a budget and a worst-case limit, set before measuring.</li>
-        <li><strong>What testing taught us</strong>, stage by stage, including the options that were rejected.</li>
-        <li><strong>How we fixed it and re-certified it</strong>, with the figures for the production build.</li>
-        <li><strong>What the next project can reuse</strong>, and a take-home for each chapter.</li>
+        <li><strong>Estimate</strong> the work per window from the model, before measuring anything.</li>
+        <li><strong>Look at the chip</strong> (cores, SIMD, memory, DMA, any accelerator) and the memory each part of the model reads from.</li>
+        <li><strong>Choose and test options</strong>, each one with what it removes, what it costs, and whether it changes the outputs.</li>
+        <li><strong>Design the margin</strong> against the window deadline, and check the worst case, not only the median.</li>
       </ul>
-      <p>The device is the voice-command device from the earlier lessons. The method is not tied to it. The lens is the same one used in <a href="voice-control-09-open-problems.html">lesson 9</a>.</p>
+      <p>The method applies to a resource-constrained microcontroller and to a larger SoC. The numbers belong to this device, and the lab shows how to repeat the check for yours. The lens is the same one used in <a href="voice-control-09-open-problems.html">lesson 9</a>.</p>
     </div>
 
     <figure class="lesson-figure">
@@ -89,41 +89,13 @@
     <figcaption>Figure 1. The lens for every chapter: design, test, learn, fix, re-certify, reuse.</figcaption>
     </figure>
 
-    <h2>1. The deadline and the budget</h2>
+    <h2>1. What the CPU has to do</h2>
     <h3>What we designed</h3>
-    <p>The window period is the deadline: one window every 100 ms. The design set a stage-1 median under 50 ms and an inference share under 25% of the processor, before any timing was measured.</p>
-    <h3>What testing taught us, stage by stage</h3>
-    <ul><li><strong>A median looks safe against a 50 ms target, and still hides the risk.</strong> The worst window in a long run decides whether a deadline is missed.</li><li><strong>Time and CPU share are different measures.</strong> The median time was 11.4% of the window and the inference task used about 9% of the processor. They were not expected to match exactly, so both are reported.</li></ul>
-    <h3>How we fixed it and re-certified</h3>
-    <p>The production configuration was re-measured in a 10-minute silence run, a speech run and a 30-minute soak. The medians were 11.3 to 11.5 ms and the worst window was 13.2 ms, all within the limits. The margin applies to this build and these runs only.</p>
-    <h3>What the next project can reuse</h3>
-    <p>Start from the deadline and set the worst-case limit before optimising. Report the time and the CPU share separately.</p>
-    <div class="lesson-callout"><p><strong>Take home.</strong> The median tells you the typical case. The worst case tells you whether the device can ship.</p></div>
-
-    <h2>2. Where the time went, and what fixed it</h2>
-    <h3>What we designed</h3>
-    <p>The weights were designed to sit in a memory fast enough for the deadline, with the optimised kernel (ESP-NN) kept on. The design expected the kernel to be the main lever.</p>
-    <h3>What testing taught us, stage by stage</h3>
-    <ul><li><strong>With weights in flash, the optimised kernel was slower.</strong> 32.9 ms with ESP-NN on, against 19.4 ms off. The flash reads set the pace, not the arithmetic.</li><li><strong>With weights in PSRAM, the optimised kernel was faster.</strong> 11.6 ms on, against 16.9 ms off.</li><li><strong>The same layer, timed alone, shows the memory effect.</strong> 8.1 ms in flash, 2.8 ms in PSRAM, 1.15 ms in internal RAM, which is too small for the full model.</li></ul>
-    <h3>How we fixed it and re-certified</h3>
-    <p>The production build copies the weights into PSRAM once at boot. With that placement, the optimised kernel helps, as the production figures in chapter 1 show. The placement results are in the placement lesson.</p>
-    <h3>What the next project can reuse</h3>
-    <p>Test a kernel switch in both memory placements, not only in the one you expect to use. A fast kernel is fast only when the data it reads is fast too.</p>
-    <div class="lesson-callout"><p><strong>Take home.</strong> The fastest kernel is only fast when the data is in fast memory. Check the pair, not one setting.</p></div>
-
-    <h2>3. The options we tried, in order</h2>
-    <h3>What we designed</h3>
-    <p>Only an option that met the timing limits and kept the outputs was to be adopted. A faster variant that changes the scores counts as a different model.</p>
-    <h3>What testing taught us, stage by stage</h3>
-    <ul><li><strong>Internal RAM</strong> fits one layer quickly, but not the whole model beside the firmware.</li><li><strong>Input zero point 0</strong> reached 4.7 ms, but gave 13 false commands in ten minutes of silence.</li><li><strong>A wider hidden layer</strong> gained 0.3 points overall for twice the weights and work, offline.</li><li><strong>Quantisation-aware training</strong> gave false commands in silence, and failed the boot self-test.</li><li><strong>Precomputed filter sum (folded bias).</strong> The per-call pass over the weights moved to start-up, and the model and its outputs did not change. The stage-1 inference median was 4.59 ms on silence, against 11.3 ms in production (measured, test build). The verify build matched the reference kernel on every silence call. Speech is not yet checked.</li></ul>
-    <h3>How we fixed it and re-certified</h3>
-    <p>One more option was measured after these: tiling the first layer's weights and overlapping the copy with DMA. It reached a 6.32 ms median on silence, verified exact, and was not adopted because of its 62 KB memory cost. Once the precomputed filter sum was in place, tiling added no measured gain (4.52 ms with tiles, against 4.59 ms without). The details are in <a href="esp32s3-memory-placement.html">Placing Data on an ESP32-S3</a>, section 10.</p>
-    <p>Each option is recorded with its build and evidence in the baseline register. The production build did not change. The path and the rejected options are in the figure below.</p>
-    <h3>What the next project can reuse</h3>
-    <p>Use the checklist below before you accept any faster or smaller variant. Keep every rejected option with its reason.</p>
-    <div class="lesson-callout"><p><strong>Take home.</strong> Speed that changes the output is a new model. Test its silence behaviour and its outputs before you accept it.</p></div>
-
-    <h2>The figures in order</h2>
+    <p>A window arrives every 100 ms, so that is the deadline. The design set a stage-1 median under 50 ms and an inference share under 25% of the processor, before any timing was measured. The rest of the processor has to serve audio capture, features and the product itself.</p>
+    <h3>What testing taught us</h3>
+    <ul><li><strong>A median looks safe against a 50 ms target, and still hides the risk.</strong> The worst window in a long run decides whether the deadline is missed.</li><li><strong>Time and CPU share are different measures.</strong> The median time was 11.4% of the window, and the inference task used about 9% of the processor. Both are reported, because they answer different questions.</li></ul>
+    <h3>How we measured it</h3>
+    <p>The production configuration was measured in a 10-minute silence run, a speech run and a 30-minute soak. The medians were 11.3 to 11.5 ms, and the worst window was 13.2 ms. The margin applies to this build and these runs only.</p>
     <figure class="lesson-figure">
 <svg viewBox="0 0 760 232" role="img" aria-label="Deadline bar: one 100 ms window, the 11.4 ms median and 13.2 ms worst case, and the same worst case in a 25 ms window">
   <text x="40" y="26" font-size="16" font-weight="600">One window: the deadline is 100 ms</text>
@@ -146,7 +118,6 @@
     <figcaption>Figure 2. The same 13.2 ms worst case is comfortable in a 100 ms window and tight in a 25 ms one. Widths are to scale.</figcaption>
     </figure>
 
-    <h3>The margins</h3>
     <table class="table-scroll">
       <tr><th>Quantity</th><th>Value</th><th>How it was obtained</th></tr>
       <tr><td>Window period</td><td>100 ms</td><td>Measured (capture cadence)</td></tr>
@@ -155,20 +126,59 @@
       <tr><td>Median against the 50 ms target</td><td>about 4.4 times below</td><td>Calculated: 50 ÷ 11.4</td></tr>
       <tr><td>Time left in one period at the worst seen</td><td>86.8 ms</td><td>Calculated: 100 − 13.2</td></tr>
     </table>
-    <p>The worst time seen is from a 30-minute run. A longer run could show a slower window, so this is the longest run this build has had, not a proof of the worst case.</p>
-
-
-
-    <p>The production build keeps its weights in PSRAM and runs the optimised kernel. The captures below are the figures that matter for the deadline. The soak maximum is the same one lesson 1 uses in its requirements table.</p>
     <table class="table-scroll">
       <tr><th>Capture</th><th>Inferences</th><th>Median</th><th>Worst seen</th><th>How it was obtained</th></tr>
       <tr><td>Silence, 10 minutes</td><td>about 6,000</td><td>11.4 ms</td><td>11.4 ms</td><td>Measured</td></tr>
       <tr><td>Speech</td><td>963</td><td>11.5 ms</td><td>13.1 ms</td><td>Measured</td></tr>
       <tr><td>Soak, 30 minutes</td><td>about 18,500</td><td>11.3 ms</td><td>13.2 ms</td><td>Measured</td></tr>
     </table>
-    <p>The inference task uses about 9% of the processor, measured, with the weights in PSRAM. With the weights in flash it uses about 20%.</p>
+    <p>The worst time seen is from a 30-minute run. A longer run could show a slower window, so this is the longest run this build has had, not a proof of the worst case.</p>
+    <h3>What the next project can reuse</h3>
+    <p>Set the deadline and the worst-case limit before optimising. Report the time and the CPU share separately.</p>
+    <div class="lesson-callout"><p><strong>Take home.</strong> The median tells you the typical case. The worst case tells you whether the device can ship.</p></div>
 
+    <h2>2. Estimate before you measure</h2>
+    <h3>What we designed</h3>
+    <p>A fully connected layer costs about one multiply-accumulate (MAC) per weight. Counting the MACs in the model gives the work per window, and a measured rate per MAC turns that work into time. This gives a first estimate before any board time is spent.</p>
+    <table class="table-scroll">
+      <tr><th>Quantity</th><th>Value</th><th>How it was obtained</th></tr>
+      <tr><td>Layer 1 MACs (1,950 inputs × 128 outputs)</td><td class="num">249,600</td><td>Calculated from the model shapes</td></tr>
+      <tr><td>Layer 2 MACs (128 inputs × 13 outputs)</td><td class="num">1,664</td><td>Calculated from the model shapes</td></tr>
+      <tr><td>Share of MACs in layer 1</td><td class="num">99.3%</td><td>Calculated</td></tr>
+      <tr><td>Layer 1 time per MAC, production build</td><td class="num">about 0.044 µs</td><td>Measured, profiling build (11,055 µs ÷ 249,600)</td></tr>
+      <tr><td>Estimated operator time per window</td><td class="num">about 11 ms</td><td>Calculated: 251,264 × 0.044 µs</td></tr>
+    </table>
+    <p>The estimate lands on the measured 11.3 ms, which is the check that the counting is right. The same arithmetic shows the risk of a larger layer: doubling the first layer roughly doubles its time. That is an estimate, not a measurement.</p>
+    <h3>What the next project can reuse</h3>
+    <p>Count the MACs and the bytes read per window before you choose a kernel or a chip. The count points at the layer to measure first.</p>
+    <div class="lesson-callout"><p><strong>Take home.</strong> Time follows the MAC count only when memory is not the bottleneck. Section 4 shows when it is.</p></div>
 
+    <h2>3. What the chip gives you</h2>
+    <h3>What we designed</h3>
+    <p>The stage-1 model runs on the CPU cores of an ESP32-S3: two LX7 cores at 240 MHz (boot log), with SIMD instructions used by the optimised kernel library (ESP-NN), a cache in front of flash and PSRAM, PSRAM on an octal bus, and a DMA engine that can copy memory in the background. We did not use a separate neural accelerator.</p>
+    <table class="table-scroll">
+      <tr><th>Resource</th><th>What it gave us</th><th>How it was obtained</th></tr>
+      <tr><td>Two cores at 240 MHz</td><td>Shared with the capture and feature tasks; the timings here cover the inference only</td><td>Boot log and task layout</td></tr>
+      <tr><td>SIMD instructions (ESP-NN)</td><td>Faster dot products when the weights are in fast memory</td><td>Measured: 11.6 ms on, 16.9 ms off (PSRAM)</td></tr>
+      <tr><td>PSRAM read rate under DMA</td><td>About 62 MB/s with 64-byte bursts; 16-byte bursts reach about half</td><td>Measured: copy-only runs</td></tr>
+      <tr><td>DMA engine</td><td>Copies a tile while the CPU computes the previous one</td><td>Measured: tiling study (section 6)</td></tr>
+      <tr><td>Neural accelerator (NPU)</td><td>Not used</td><td>Not part of this design</td></tr>
+    </table>
+    <h3>Questions to ask about any chip</h3>
+    <ul>
+      <li>Which memory is fast, and how large is it, next to the firmware and the buffers?</li>
+      <li>Which vector or SIMD instructions does the kernel library use, and are they on this core?</li>
+      <li>Can a DMA engine copy weights in the background, and at what rate from the slow memory?</li>
+      <li>Is there an accelerator, and which of your model's operators does it support? Any operator it does not support falls back to the CPU.</li>
+    </ul>
+    <h3>What the next project can reuse</h3>
+    <p>Write the chip's resources in a table, with how you know each number. The answers decide which options in section 6 are worth testing.</p>
+
+    <h2>4. Memory decides the cost</h2>
+    <h3>What we designed</h3>
+    <p>The weights were designed to sit in a memory fast enough for the deadline, with the optimised kernel kept on. The design expected the kernel to be the main lever.</p>
+    <h3>What testing taught us</h3>
+    <ul><li><strong>With weights in flash, the optimised kernel was slower.</strong> 32.9 ms with ESP-NN on, against 19.4 ms off. The flash reads set the pace, not the arithmetic. <a href="#espnn-flow">How the two paths run, for one window</a>.</li><li><strong>With weights in PSRAM, the optimised kernel was faster.</strong> 11.6 ms on, against 16.9 ms off.</li><li><strong>The same layer, timed alone, shows the memory effect.</strong> A 32-channel layer took 8.1 ms with weights in flash, 2.8 ms in PSRAM, and 1.15 ms in internal RAM, which is too small for the whole model.</li></ul>
     <figure class="lesson-figure">
 <svg viewBox="0 0 760 372" role="img" aria-label="Architecture: window source feeds the stage-1 inference, which reads its weights from flash, PSRAM or the internal arena, and sends its result to the router">
   <defs><marker id="dgArrowP8" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#5c6b7a"/></marker></defs>
@@ -204,11 +214,38 @@
   <line class="dg-line" x1="640" y1="286" x2="478" y2="228" marker-end="url(#dgArrowP8)"/>
   <text x="470" y="266" font-size="12" text-anchor="end" class="dg-small">activations</text>
 </svg>
-    <figcaption>Figure 3. One window goes through the inference, which reads weights from the memory it is placed in. The memory choice moves the inference time most; the router adds no measured time in this lesson.</figcaption>
+    <figcaption>Figure 3. One window goes through the inference, which reads weights from the memory it is placed in. The memory choice moves the inference time most.</figcaption>
     </figure>
 
+    <h3>How we fixed it</h3>
+    <p>The production build copies the weights into PSRAM once at boot, and runs the optimised kernel on them. The placement details are in <a href="esp32s3-memory-placement.html">Placing Data on an ESP32-S3</a>.</p>
+    <h3>What the next project can reuse</h3>
+    <p>Test a kernel switch in both memory placements, not only in the one you expect to use. A fast kernel is fast only when the data it reads is fast too.</p>
+    <div class="lesson-callout"><p><strong>Take home.</strong> The fastest kernel is only fast when the data is in fast memory. Check the pair, not one setting.</p></div>
+
+    <h2>5. Which kernel path runs</h2>
+    <p>The optimised kernel takes its fast path only when three conditions hold: the filter offset is zero, the row length is at least 16, and the input is 16-byte aligned. Our layer meets all three. The input zero point, however, gives an input offset of 13, and that adds a pass over every weight row on every window. The appendix at the end follows one window through both builds, with the code lines.</p>
+    <div class="lesson-callout"><p><strong>Take home.</strong> A fast path can still carry a per-window cost. Read the kernel conditions, then measure the path that actually ran.</p></div>
+
+    <h2>6. The options we evaluated</h2>
+    <h3>What we designed</h3>
+    <p>Only an option that met the timing limit and kept the outputs was to be adopted. A faster variant that changes the scores counts as a different model.</p>
+    <table class="table-scroll">
+      <tr><th>Option</th><th>What it removes</th><th>Result (median, build)</th><th>Changes the outputs?</th><th>Status</th></tr>
+      <tr><td>Weights copied from flash to PSRAM at boot</td><td>Flash read stalls</td><td class="num">32.9 ms to 11.6 ms (stage 1)</td><td>No</td><td>Adopted (production)</td></tr>
+      <tr><td>ESP-NN on, against off, with weights in PSRAM</td><td>Kernel instructions</td><td class="num">11.6 ms on, 16.9 ms off</td><td>No, by design (see appendix)</td><td>Adopted: on</td></tr>
+      <tr><td>All weights in internal SRAM</td><td>Memory stalls</td><td class="num">1.15 ms for a 32-channel layer</td><td>No</td><td>Rejected: the whole model does not fit</td></tr>
+      <tr><td>Input zero point 0</td><td>The per-window offset pass</td><td class="num">4.7 ms (stage 1)</td><td>Yes: 13 false commands in 10 minutes of silence</td><td>Rejected</td></tr>
+      <tr><td>Double-buffered DMA tiles, burst 64</td><td>Copy time, hidden behind compute</td><td class="num">6.32 ms (silence, test build)</td><td>No, verified on silence</td><td>Not adopted: 62 KB of tile buffers; speech and soak not done</td></tr>
+      <tr><td>Precomputed filter sum (folded bias)</td><td>The per-window weight-sum pass</td><td class="num">4.59 ms (silence, test build)</td><td>No, 0 mismatches on silence</td><td>Candidate: speech check pending</td></tr>
+      <tr><td>Folded filter sum with tiles</td><td>Copy time</td><td class="num">4.52 ms, against 4.59 ms without tiles</td><td>No</td><td>No measured gain: not adopted</td></tr>
+      <tr><td>Hidden layer 256 instead of 128</td><td>Nothing; adds work</td><td>Offline: +0.3 points for twice the weights</td><td>Model change</td><td>Not adopted</td></tr>
+      <tr><td>Quantisation-aware training</td><td>Nothing; a different model</td><td>Not timed</td><td>Model change</td><td>Rejected: false commands in silence, boot self-test failed</td></tr>
+      <tr><td>Skip stage 1 on silent windows (system gating)</td><td>Inference calls</td><td>Not implemented</td><td>Could miss the start of speech</td><td>Idea only; not tested</td></tr>
+    </table>
+    <p>Each option is recorded with its build and evidence in the baseline register. The production build did not change for the test builds. The figure below shows the path and the options.</p>
     <figure class="lesson-figure">
-<svg viewBox="0 0 760 430" role="img" aria-label="Decision path: start with flash weights and ESP-NN on, try ESP-NN off, then move the weights to PSRAM and keep ESP-NN on; other options were tried and rejected">
+<svg viewBox="0 0 760 550" role="img" aria-label="Decision path: start with flash weights and ESP-NN on, try ESP-NN off, then move the weights to PSRAM and keep ESP-NN on. Later test builds: DMA tiles and a precomputed filter sum; the filter sum is pending a speech check and is not in production">
   <defs><marker id="dgArrowP8b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#5c6b7a"/></marker></defs>
   <text x="20" y="26" font-size="16" font-weight="600">What we tried, in order</text>
   <rect class="dg-box" x="20" y="46" width="220" height="86" rx="6"/>
@@ -222,7 +259,7 @@
   <text x="380" y="112" font-size="12" text-anchor="middle" font-weight="600">19.4 ms, still flash-bound</text>
   <line class="dg-line" x1="490" y1="89" x2="518" y2="89" marker-end="url(#dgArrowP8b)"/>
   <rect class="dg-accent" x="520" y="46" width="220" height="86" rx="6"/>
-  <text x="630" y="70" font-size="13" text-anchor="middle" font-weight="600">3. Adopted</text>
+  <text x="630" y="70" font-size="13" text-anchor="middle" font-weight="600">3. Adopted (production)</text>
   <text x="630" y="92" font-size="12" text-anchor="middle">Weights in PSRAM, ESP-NN on</text>
   <text x="630" y="112" font-size="12" text-anchor="middle" font-weight="600">11.6 ms (median 11.4 ms)</text>
   <text x="20" y="168" font-size="14" font-weight="600">Also tried, and not adopted</text>
@@ -241,69 +278,177 @@
   <text x="625" y="226" font-size="12" text-anchor="middle">256 instead of 128</text>
   <text x="625" y="246" font-size="12" text-anchor="middle">Offline: +0.3 points</text>
   <text x="625" y="270" font-size="12" text-anchor="middle" class="dg-small">for twice the weights</text>
-  <rect class="dg-warn" x="20" y="308" width="230" height="100" rx="6"/>
-  <text x="135" y="332" font-size="13" text-anchor="middle" font-weight="600">Quantisation-aware weights</text>
-  <text x="135" y="354" font-size="12" text-anchor="middle">False commands in silence</text>
-  <text x="135" y="374" font-size="12" text-anchor="middle" class="dg-small">boot self-test failed</text>
-  <text x="265" y="332" font-size="12" class="dg-small">Each option was measured on the</text>
-  <text x="265" y="352" font-size="12" class="dg-small">same device, or offline where stated.</text>
-  <text x="265" y="382" font-size="12" class="dg-small">Speed that changes the output is</text>
-  <text x="265" y="402" font-size="12" class="dg-small">a different model, not a faster one.</text>
+  <text x="20" y="314" font-size="14" font-weight="600">Later test builds (silence unless stated)</text>
+  <rect class="dg-warn" x="20" y="326" width="230" height="100" rx="6"/>
+  <text x="135" y="350" font-size="13" text-anchor="middle" font-weight="600">Quantisation-aware weights</text>
+  <text x="135" y="372" font-size="12" text-anchor="middle">False commands in silence</text>
+  <text x="135" y="392" font-size="12" text-anchor="middle" class="dg-small">boot self-test failed</text>
+  <rect class="dg-warn" x="265" y="326" width="230" height="100" rx="6"/>
+  <text x="380" y="350" font-size="13" text-anchor="middle" font-weight="600">DMA double-buffered tiles</text>
+  <text x="380" y="372" font-size="12" text-anchor="middle">Burst 64: 6.32 ms</text>
+  <text x="380" y="392" font-size="12" text-anchor="middle" class="dg-small">62 KB of tile buffers; verified</text>
+  <rect class="dg-accent" x="510" y="326" width="230" height="100" rx="6"/>
+  <text x="625" y="350" font-size="13" text-anchor="middle" font-weight="600">Precomputed filter sum</text>
+  <text x="625" y="372" font-size="12" text-anchor="middle">Test build: 4.59 ms</text>
+  <text x="625" y="392" font-size="12" text-anchor="middle">Silence verify: 0 mismatches</text>
+  <text x="625" y="412" font-size="12" text-anchor="middle" class="dg-small">Speech check pending</text>
+  <rect class="dg-warn" x="20" y="442" width="230" height="90" rx="6"/>
+  <text x="135" y="466" font-size="13" text-anchor="middle" font-weight="600">Filter sum plus tiles</text>
+  <text x="135" y="488" font-size="12" text-anchor="middle">4.52 ms with tiles</text>
+  <text x="135" y="508" font-size="12" text-anchor="middle" class="dg-small">4.59 ms without: no gain</text>
+  <text x="265" y="466" font-size="12" class="dg-small">Each option was measured on the</text>
+  <text x="265" y="486" font-size="12" class="dg-small">same device, or offline where stated.</text>
+  <text x="265" y="512" font-size="12" class="dg-small">Speed that changes the output is</text>
+  <text x="265" y="532" font-size="12" class="dg-small">a different model, not a faster one.</text>
 </svg>
-    <figcaption>Figure 4. The path that was adopted, and the options that were rejected. Each rejected option was faster or cheaper in one way and worse in another. Silence false commands were checked for the options that changed the scores.</figcaption>
+    <figcaption>Figure 4. The path adopted for production, and the options tested since. The later test builds are not in production: the DMA tiles were verified on silence and not adopted, and the precomputed filter sum is the candidate, pending a speech check. Each rejected option was faster or cheaper in one way and worse in another. Silence false commands were checked for the options that changed the scores.</figcaption>
     </figure>
 
-    <p>Use this table as a checklist. Each row starts with what you see, then the first thing to check, then the next option to try.</p>
+    <h3>What the next project can reuse</h3>
+    <p>Keep every rejected option with its reason, and its build. Check the outputs before you accept any faster or smaller variant.</p>
+    <div class="lesson-callout"><p><strong>Take home.</strong> Speed that changes the output is a new model. Test its silence behaviour and its outputs before you accept it.</p></div>
+
+    <h2>7. Accelerators and chip choice</h2>
+    <p>Consider a bigger chip, or an accelerator, only after the cheap steps are done: the kernel path is known, the weights are placed, and the per-window work is removed. Then ask:</p>
+    <ul>
+      <li><strong>Is the CPU still the limit?</strong> Use the measured CPU share, not the estimate, to decide.</li>
+      <li><strong>Do the model's operators run on the accelerator?</strong> Check which operators it supports, and how the rest falls back to the CPU.</li>
+      <li><strong>Do the weights and the working buffers fit?</strong> Compare the memory the model needs, measured on the target, with the memory the chip has.</li>
+      <li><strong>Does the vendor kernel keep the outputs?</strong> Compare scores on the same windows, as in the checklist below.</li>
+      <li><strong>What does it cost in power and money?</strong> An accelerator may save energy and still add cost. Measure both before deciding.</li>
+    </ul>
+    <p>On this device none of these questions forced a bigger chip. The answers are a decision to make per product, not a default.</p>
+
+    <h2>8. A design order that works</h2>
+    <ol>
+      <li><strong>Estimate</strong> the MACs and the bytes read per window, and set the deadline and the worst-case limit.</li>
+      <li><strong>Keep the outputs identical</strong> and remove repeated per-window work where you can. The precomputed filter sum is an example.</li>
+      <li><strong>Place the data</strong> where the reads are fast. Copy the weights once at boot if they are in slow memory.</li>
+      <li><strong>Overlap copies with compute</strong> only when the copy and the compute take similar time, and the buffers fit. Re-measure after each change: once the compute is short, the copy becomes the limit.</li>
+      <li><strong>Gate the work</strong> when most of the time is spent on silence. This is not yet tested here, and it needs a speech-onset check.</li>
+      <li><strong>Change the model last</strong>, with accuracy checks and live microphone tests.</li>
+    </ol>
+    <h3>When you see this</h3>
     <div class="table-scroll"><table>
       <tr><th>If you see</th><th>Check first</th><th>If that is fine, try</th></tr>
       <tr><td>The median is too high for the window</td><td>Where the weights are placed (flash or PSRAM)</td><td>The kernel, ESP-NN on and off, with the same placement</td></tr>
       <tr><td>A faster build with different scores</td><td>The same windows scored by both builds</td><td>Treat it as a new model, and repeat the silence and speech checks</td></tr>
       <tr><td>The worst case is much higher than the median</td><td>A longer run on the same build, to see if it repeats</td><td>Find which window is slow before changing the code</td></tr>
-      <tr><td>Accuracy rises a little, but the cost rises a lot</td><td>Weight bytes and multiply-accumulates for the change</td><td>Measure latency and CPU share before accepting it</td></tr>
+      <tr><td>Accuracy rises a little, but the cost rises a lot</td><td>Weight bytes and MACs for the change</td><td>Measure latency and CPU share before accepting it</td></tr>
       <tr><td>Silence false commands appear after a speed change</td><td>Revert the speed change first</td><td>Retest the change on silence before speech</td></tr>
     </table></div>
 
-    <h2>4. Your own margin check</h2>
-    <h3>What we designed</h3>
-    <p>Each device gets a margin: the worst window subtracted from the period. The design asks for that number before any optimisation starts.</p>
-    <h3>What testing taught us, stage by stage</h3>
-    <ul><li><strong>At a 100 ms window the margin is large:</strong> 86.8 ms left at the worst window seen.</li><li><strong>At a 25 ms window the same worst case takes 52.8% of the period.</strong> The margin shrinks quickly as the window gets shorter.</li></ul>
-    <h3>How we fixed it and re-certified</h3>
-    <p>No change was needed at 100 ms. The lab below repeats the calculation for another device, with no board needed.</p>
-    <h3>What the next project can reuse</h3>
-    <p>Keep the margin calculation with each configuration in the register, and rerun it when the window changes.</p>
-    <div class="lesson-callout"><p><strong>Take home.</strong> A margin is a number for one window size. Recalculate it whenever the window changes.</p></div>
-
-    <h2>Lab: rerun the margins for your own device</h2>
+    <h2>9. Lab: rerun the margin for your own device</h2>
     <p>This lab needs no board. Take three numbers from your own device or from a table like the one above: the median inference time, the worst time you saw, and the window period.</p>
     <ol>
       <li>Divide the median by the period. That is the median share of the period.</li>
       <li>Divide the worst time by the period. That is the worst share.</li>
       <li>Subtract the worst time from the period. That is the time left in the worst period.</li>
       <li>Change the period to 25 ms, which would mean four windows per 100 ms. Repeat steps 1 to 3. Does the worst case still fit?</li>
-      <li>Replace the median with the value you would get from the other weight placement, as measured in the placement lesson. Does the budget still hold?</li>
+      <li>Replace the median with the value you would get from another weight placement, as measured in the placement lesson. Does the budget still hold?</li>
     </ol>
     <p>For the device in this lesson, step 4 gives a worst share of 52.8% at a 25 ms period. The worst time still fits, but the margin is much smaller. Step 5 needs a worst case measured for that placement before any claim.</p>
+    <div class="lesson-callout"><p><strong>Take home.</strong> A margin is a number for one window size. Recalculate it whenever the window or the placement changes.</p></div>
 
     <h2>What these measurements do not show</h2>
     <ul>
       <li><strong>Other tasks on the same core.</strong> The capture and feature tasks share the processor. The margin is for the inference alone.</li>
       <li><strong>Stage 2.</strong> The second stage is not timed in this lesson.</li>
-      <li><strong>Other clock speeds and chips.</strong> All times are at the clock speed of this build.</li>
+      <li><strong>Other clock speeds and chips.</strong> All times are at the clock speed of this build, on one board.</li>
       <li><strong>Energy.</strong> Time and CPU share are not power or battery figures.</li>
+      <li><strong>Speech for the folded filter sum.</strong> Its silence result is measured; speech is not yet checked.</li>
     </ul>
 
     <h2>Summary</h2>
     <table class="table-scroll">
       <tr><th>Question</th><th>Answer for this device</th><th>Basis</th></tr>
       <tr><td>Is the stage-1 inference within the deadline?</td><td>Yes: 11.4 ms median and 13.2 ms worst seen, with 86.8 ms left in the worst period</td><td>Measured and calculated</td></tr>
-      <tr><td>What is the CPU cost?</td><td>About 9% of the processor for the inference task</td><td>Measured</td></tr>
-      <tr><td>Is the margin enough for a product?</td><td>Not yet known: other load and a longer run are not measured</td><td>Not measured</td></tr>
+      <tr><td>What is the CPU cost?</td><td>About 9% of the processor for the inference task, with weights in PSRAM</td><td>Measured</td></tr>
+      <tr><td>Where does the time go?</td><td>Layer 1, which has 99.3% of the MACs and about 98% of operator time</td><td>Measured and calculated</td></tr>
+      <tr><td>What is the best option so far?</td><td>Folded filter sum, 4.59 ms on silence, once speech is checked</td><td>Measured, test build</td></tr>
+      <tr><td>Is the margin enough for a product?</td><td>Not yet known: other load, a longer run and speech are not measured</td><td>Not measured</td></tr>
     </table>
 
     <div class="lesson-takeaway">
-      <strong>The mental model:</strong> the deadline is the window period, the budget is the share you can afford, and the worst time is the number that decides. Report the time and the CPU share as two measures, and check the outputs every time you change either.
+      <strong>The mental model:</strong> estimate the work, check the chip and the memory each part reads from, test one option at a time against the outputs, and design the margin on the worst window. Report the time and the CPU share as two measures.
     </div>
+
+<h2 id="espnn-flow">Appendix: what ESP-NN on and off run, for one window</h2>
+    <p>The sentence "the flash reads set the pace, not the arithmetic" is easiest to check in the code. This appendix follows one window of silence through the first fully connected layer in both builds. The model, the calibration and the outputs are the same. Only the kernel for that layer changes.</p>
+    <div class="lesson-callout"><strong>What "ESP-NN off" means.</strong> It is a build setting, not a run-time switch. The build removes the compile flag <code>-DESP_NN</code> from the TFLM component (the <code>nnoff</code> gate in the firmware's CMake file). The C code then takes its <code>#else</code> branch: the portable reference loop in TFLM, instead of the Espressif kernel. The Kconfig option <code>CONFIG_NN_OPTIMIZED</code> alone does not do this. The model, the memory layout and the rest of the pipeline do not change.</div>
+
+    <figure class="lesson-figure">
+<svg viewBox="0 0 760 400" role="img" aria-label="Flow for one window: both builds share the same start. A compile-time switch chooses the ESP-NN lane, which sums the weight rows and then runs dot products over the same weights, or the reference lane, which runs one loop over the weights. Both end with requantisation and 128 outputs" style="width:100%;height:auto">
+  <text x="20" y="22" font-size="15" font-weight="600">One window, layer 1 (1,950 inputs to 128 outputs, per-channel int8)</text>
+  <rect class="dg-box" x="20" y="34" width="720" height="46" rx="6"/>
+  <text x="380" y="54" font-size="12" text-anchor="middle" font-weight="600">Same in both builds: tflm_wrapper_infer, Invoke, operator loop, FullyConnectedEval</text>
+  <text x="380" y="72" font-size="11" text-anchor="middle" class="dg-small">fully_connected.cc line 99; layer 1 has 128 scales, so the per-channel branch is taken</text>
+  <rect class="dg-accent" x="200" y="96" width="360" height="34" rx="6"/>
+  <text x="380" y="118" font-size="12" text-anchor="middle" font-weight="600">Compile-time switch: #if ESP_NN (line 157) or #else (line 189)</text>
+  <rect class="dg-accent" x="20" y="150" width="350" height="28" rx="6"/>
+  <text x="195" y="169" font-size="13" text-anchor="middle" font-weight="600">ESP-NN ON (-DESP_NN present)</text>
+  <rect class="dg-box" x="390" y="150" width="350" height="28" rx="6"/>
+  <text x="565" y="169" font-size="13" text-anchor="middle" font-weight="600">ESP-NN OFF (-DESP_NN removed)</text>
+  <rect class="dg-box" x="20" y="190" width="350" height="36" rx="5"/>
+  <text x="195" y="212" font-size="12" text-anchor="middle">esp_nn_fully_connected_per_ch_s8 (fast path)</text>
+  <rect class="dg-warn" x="20" y="236" width="350" height="36" rx="5"/>
+  <text x="195" y="258" font-size="12" text-anchor="middle">Pass 1: sum every weight row (offset 13): 249,600 reads</text>
+  <rect class="dg-warn" x="20" y="282" width="350" height="36" rx="5"/>
+  <text x="195" y="304" font-size="12" text-anchor="middle">Pass 2: SIMD dot products over the same weights: 249,600 reads</text>
+  <rect class="dg-box" x="20" y="328" width="350" height="36" rx="5"/>
+  <text x="195" y="350" font-size="12" text-anchor="middle">Requantise, clamp: 128 int8 outputs</text>
+  <rect class="dg-box" x="390" y="190" width="350" height="36" rx="5"/>
+  <text x="565" y="212" font-size="12" text-anchor="middle">reference_integer_ops::FullyConnectedPerChannel (plain C)</text>
+  <rect class="dg-box" x="390" y="236" width="350" height="36" rx="5"/>
+  <text x="565" y="258" font-size="12" text-anchor="middle">One loop: acc += weight x (input + offset): 249,600 reads</text>
+  <rect class="dg-box" x="390" y="282" width="350" height="36" rx="5"/>
+  <text x="565" y="304" font-size="12" text-anchor="middle">No separate sum pass</text>
+  <rect class="dg-box" x="390" y="328" width="350" height="36" rx="5"/>
+  <text x="565" y="350" font-size="12" text-anchor="middle">Requantise, clamp: 128 int8 outputs</text>
+  <text x="380" y="388" font-size="11" text-anchor="middle" class="dg-small">Same integer outputs by design. ON reads each weight twice per window; OFF reads each weight once.</text>
+</svg>
+    <figcaption>Figure 5. The two paths for layer 1 of one window. The shaded steps are the extra weight reads that the ESP-NN path makes for its offset correction.</figcaption>
+    </figure>
+
+    <h3>The path for one window, step by step</h3>
+    <ol>
+      <li><strong>Start.</strong> The feature window (1,950 int8 values) enters the stage-1 model in <code>tflm_wrapper_infer</code>. The interpreter runs the operators in order: FULLY_CONNECTED (layer 1), FULLY_CONNECTED (layer 2), SOFTMAX.</li>
+      <li><strong>Choose the code.</strong> <code>FullyConnectedEval</code> is in the TFLM kernel file (<code>fully_connected.cc</code>, line 99). Layer 1 has one scale per output channel, so it takes the per-channel branch. The compiler keeps one of two blocks: <code>#if ESP_NN</code> at line 157 (ON) or <code>#else</code> at line 189 (OFF).</li>
+      <li><strong>ON.</strong> The branch calls <code>esp_nn_fully_connected_per_ch_s8</code>, the ESP32-S3 dispatcher in the ESP-NN component. The fast path needs a filter offset of 0, a row length of at least 16, and a 16-byte aligned input. Our layer meets all three. Because the input offset is 13, the dispatcher first sums every weight row (<code>esp_nn_fully_connected_esp32s3.c</code>, lines 151 to 160). Then it runs the dot products over the same weights (line 168). Each weight is read twice per window.</li>
+      <li><strong>OFF.</strong> <code>reference_integer_ops::FullyConnectedPerChannel</code> runs. It is a plain C loop over the batch, the 128 outputs and the 1,950 inputs, doing <code>acc += filter × (input + offset)</code>. There is no separate sum pass, so each weight is read once, and each read feeds one multiply-add.</li>
+      <li><strong>Both.</strong> The accumulator then goes through the same requantisation: multiply by the per-channel multiplier, add the output offset, and clamp. Each path writes 128 int8 values. Layer 2 (13 outputs from 128 inputs) takes the same switch, but it takes only 65 to 100 µs, so it does not change the picture.</li>
+      <li><strong>Output.</strong> SOFTMAX turns the 13 logits into scores. For a silence window the firmware log shows a score of 127 for silence and −128 for every other class.</li>
+    </ol>
+    <p>The work does not depend on the content of the window. A dense layer has no early exit, so the same 249,600 weights are visited for silence as for speech. Silence is not cheaper to compute.</p>
+
+    <h3>What changes, and what does not</h3>
+    <div class="table-scroll"><table>
+      <tr><th>Item</th><th>ESP-NN ON</th><th>ESP-NN OFF</th><th>Basis</th></tr>
+      <tr><td>Build switch</td><td>-DESP_NN present</td><td>-DESP_NN removed</td><td>Code (CMake gate)</td></tr>
+      <tr><td>Kernel that runs</td><td>ESP-NN dispatcher, fast path</td><td>TFLM reference loop, plain C</td><td>Code</td></tr>
+      <tr><td>Weight reads per window (layer 1)</td><td class="num">2 × 249,600 bytes</td><td class="num">1 × 249,600 bytes</td><td>Code (counted)</td></tr>
+      <tr><td>Arithmetic style</td><td>Scalar sum, then SIMD dot products</td><td>Scalar multiply-add</td><td>Code</td></tr>
+      <tr><td>Layer 1 with weights in PSRAM, per operator</td><td class="num">11,094 us</td><td class="num">16,276 us</td><td>Measured, profiling build</td></tr>
+      <tr><td>Whole stage 1, weights in flash</td><td class="num">32.9 ms</td><td class="num">19.4 ms</td><td>Measured, silence captures</td></tr>
+      <tr><td>Whole stage 1, weights in PSRAM</td><td class="num">11.6 ms</td><td class="num">16.9 ms</td><td>Measured, silence captures</td></tr>
+    </table></div>
+
+    <h3>Why the flash result flips</h3>
+    <p>Two things set the cost of layer 1: how many times the weights are read from memory, and how much work each read needs. Flash is the slowest place for the weights in this build, so the number of reads matters most there.</p>
+    <ul>
+      <li>ON reads each weight twice, once for the offset sum and once for the dot product. Its arithmetic is faster per byte, but it makes twice the reads.</li>
+      <li>OFF reads each weight once, but it needs more scalar instructions per byte.</li>
+      <li>With weights in flash, the extra reads cost more than the faster arithmetic saves: 32.9 ms with ON, against 19.4 ms with OFF.</li>
+      <li>With weights in PSRAM, each read is cheaper, the arithmetic advantage is larger, and ON wins: 11.6 ms against 16.9 ms.</li>
+    </ul>
+    <p>This reading comes from the code and the measured times. The cache and bus behaviour of flash was not measured, so the mechanism is inferred. The two fixes in this lesson both reduce weight reads per window: copying the weights to PSRAM at boot, and folding the offset sum once at start-up. Folding removes the first of the two ESP-NN passes.</p>
+
+    <h3>What this appendix does not show</h3>
+    <ul>
+      <li>We did not compare the two paths bit for bit on these captures. The integer arithmetic is meant to match, but treat that as a design intent until a comparison is recorded.</li>
+      <li>The flash figures are whole stage-1 medians from silence captures. We have no per-operator profile of the flash build.</li>
+      <li>Other chips, such as the ESP32-P4 kernels in the same component, have their own code and are not covered here.</li>
+    </ul>
 
     <div class="lesson-next">
       <h2>Keep going</h2>
@@ -318,7 +463,7 @@
       <p>If you are defining a product, bring its constraints: the chip you are considering, the models, the latency and memory limits. We will tell you what we would measure first, and what would be a reasonable scope.</p>
       <p style="margin-bottom:0"><a class="btn btn-primary" href="../contact.html">Contact Edge2XAI</a> &nbsp; <a href="mailto:info@edge2xai.com" class="text-link">info@edge2xai.com</a></p>
     </aside>
-  </article>
+</article>
 </main>
 
 <footer>
