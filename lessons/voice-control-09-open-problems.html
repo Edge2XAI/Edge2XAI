@@ -267,6 +267,12 @@
         <p class="settles"><strong>What would settle it.</strong> A profiler run on the production build, and a one-hour run.</p>
       </article>
       <article class="open-card">
+        <span class="chip chip-open">Pending</span>
+        <h3>Folded filter sum on speech</h3>
+        <p><strong>What we know.</strong> In a test build that moves the per-window weight-sum pass to start-up, the stage-1 inference median was 4.59 ms on silence, and the verify build matched the reference kernel on every silence call. Speech has not been checked, and the change is not in production.</p>
+        <p class="settles"><strong>What would settle it.</strong> A speech capture with zero mismatches against the reference kernel, then a per-operator profile of the same build.</p>
+      </article>
+      <article class="open-card">
         <span class="chip chip-unmeasured">Not measured</span>
         <h3>Other boards, rooms and speakers</h3>
         <p><strong>What we know.</strong> All results come from one board, one room and one speaker.</p>

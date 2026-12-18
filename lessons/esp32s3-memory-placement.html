@@ -150,7 +150,7 @@
       <tr><td>Input pointer is 16-byte aligned</td><td>An unaligned input falls back to a different routine</td></tr>
     </table></div>
     <p>Our input zero point was −13, so the input offset was 13. The kernel then re-summed every weight row on every call before doing the multiply-accumulates. In the layer benchmark, the production call took <strong>32.7 ms</strong> (measured), and its output matched the reference kernel on all 128 outputs (measured).</p>
-    <p>That repeated pass is one more optimisation to consider: a zero input offset would remove it. We have not tested that configuration as a deployable model, so this article does not claim a speed-up for it.</p>
+    <p>The repeated pass can be removed without changing the model. Each weight row's sum depends only on the weights, so it can be computed once at start-up and folded into the bias. The kernel then runs with a zero input offset, and the arithmetic gives the same integers. A test build with this change ran at a stage-1 inference median of 4.59 ms on silence (measured, 1,475 windows). Its verify build matched the reference kernel on every silence call (measured, zero mismatches). Speech has not been checked yet, so this is not yet a production change.</p>
     <div class="lesson-callout warn"><strong>Check your own kernel.</strong> Read the conditions in the kernel source for your chip and your library version. A correct result is not evidence that the fast path ran. Measure it.</div>
 
     <h2>3. Question two: is compute or memory the limit?</h2>
@@ -199,7 +199,7 @@
       <tr><td><strong>Internal SRAM</strong></td><td colspan="2">Does not fit with the rest of the firmware for the full model. The layer alone, at the production offset, took 1.15 ms for 32 channels (measured; see section 3)</td></tr>
     </table></div>
     <p>Reading the matrix: with weights in flash, the faster kernel was the slower choice. With weights in PSRAM, the faster kernel was the faster choice. The best combination on this board was PSRAM with ESP-NN on, and the production build now uses it, with a median of 11.3 ms in a production silence capture (measured). Pick the placement and the kernel together, and measure each pair.</p>
-    <div class="lesson-callout"><strong>Not in the matrix.</strong> Changing the input zero point of the model would change the input offset, and a zero offset could be one more optimisation. It is not measured as a deployable model, so it is not in this table.</div>
+    <div class="lesson-callout"><strong>Not in the matrix.</strong> Two rows are missing. The zero-point-0 model changes the outputs, so it is not a deployable option and is not in this table. The folded-bias change keeps the model and its outputs, and it is in section 10.</div>
 
     <h2>9. Lab: check your own model by hand</h2>
     <p>No board is needed. Use your model's numbers.</p>
@@ -213,22 +213,28 @@
 
     <h2>10. Beyond placement: tile the weights and overlap the copy</h2>
     <p>When the weights stay in PSRAM, the fully connected layer reads them on every window. We tried reading them in tiles instead: 16 output channels at a time, copied into internal SRAM, and computed there. With a second tile buffer, the copy of the next tile runs in the background (GDMA, burst 64) while the current tile is computed. Measured on silence, stage-1 median:</p>
+    <p><strong>Single or double buffer.</strong> With one buffer, the copy of a tile and its compute run one after the other, so each tile costs the copy time plus the compute time. With two buffers, the copy of the next tile runs while the current tile is computed, so each tile costs about the longer of the two. The first tile copy always runs before the overlap starts. We measured the two-buffer version. We did not measure a one-buffer DMA version, so the gain from overlap alone is calculated, not measured: about 2.7 ms per layer from the copy and compute times.</p>
     <div class="table-scroll"><table>
       <tr><th>Build</th><th class="num">Median</th><th>How it was obtained</th></tr>
       <tr><td>Production, weights read from PSRAM</td><td class="num">11.28 ms</td><td>Measured, 2,977 windows</td></tr>
-      <tr><td>Tiles, copied by the CPU, one after another</td><td class="num">9.06 ms</td><td>Measured, 2,979 windows</td></tr>
+      <tr><td>Tiles, copied by the CPU, one buffer, one after another</td><td class="num">9.06 ms</td><td>Measured, 2,979 windows</td></tr>
       <tr><td>Tiles, double-buffered DMA, burst 16</td><td class="num">8.80 ms</td><td>Measured, 879 windows</td></tr>
       <tr><td>Tiles, double-buffered DMA, burst 64</td><td class="num">6.32 ms</td><td>Measured, 879 windows</td></tr>
+      <tr><td>Test build: folded bias, weights read from PSRAM, no tiles</td><td class="num">4.59 ms</td><td>Measured, inference time, 1,475 windows, silence</td></tr>
+      <tr><td>Test build: folded bias, tiles, double-buffered DMA, burst 64</td><td class="num">4.52 ms</td><td>Measured, inference time, 1,456 windows, silence</td></tr>
     </table></div>
-    <p>The burst size decides the result. A copy alone at burst 16 takes 7.8 ms per layer, and at burst 64 it takes 4.0 ms: the PSRAM read rate, about 62 MB/s, is the limit that burst 64 reaches. With burst 64 the next tile is ready before the current compute ends, so the wait is 8 µs per tile.</p>
+    <p>The burst size decides the result. A copy alone at burst 16 takes 7.8 ms per layer, and at burst 64 it takes 4.0 ms: the PSRAM read rate, about 62 MB/s, is the limit that burst 64 reaches. With burst 64 the next tile is ready before the current compute ends, so the total wait is 8 µs per layer, across all eight tiles.</p>
+    <p><strong>Where the layer time goes.</strong> The tiled layer's call was timed as three parts (measured, silence, test builds). Without the folded bias, the call took 5.99 ms: 4.68 ms of compute, 0.01 ms of waiting for copies, and 1.31 ms of other time. With the folded bias, the call took 4.14 ms: 0.52 ms of compute, 2.33 ms of waiting, and 1.29 ms of other time. Removing the per-call pass cut the compute by about 4.2 ms, and the copy then became the limit. The 1.3 ms of other time is not yet explained. Part of it is probably the first tile copy, which runs before the overlap starts. That is a hypothesis, not a measurement.</p>
+    <p>Once the per-call pass is removed, tiling gives no measurable gain: 4.52 ms with tiles against 4.59 ms without. Each figure is one run, so the difference is too small to call.</p>
     <p>Every tiled call was checked against the reference kernel (exact match on silence and on speech for the sequential tiles; on silence for the DMA version).</p>
     <p><strong>Cost.</strong> Two 31 KB tile buffers in internal SRAM, 62 KB in total. The soak run showed about 275 KB free, so about 213 KB would remain.</p>
-    <p><strong>Decision.</strong> Not adopted. The latency already meets the target, and the open problems are not speed. The option is kept for a larger first layer, or a Cortex-M port where the weights sit in external memory. Adopting it would also need a speech check, a 30-minute soak, and the 62 KB in the memory budget.</p>
+    <p><strong>Decision.</strong> Not adopted. The latency already meets the target, and the open problems are not speed. Since the folded bias removed most of the per-call work, tiling adds no measured gain on top of it, and it costs 62 KB of internal SRAM. The folded bias, without tiles, is the simpler option to test next. Adopting either one would need a speech check. Tiling would also need a 30-minute soak and the 62 KB in the memory budget. The tiling option is kept for a larger first layer, or a Cortex-M port where the weights sit in external memory.</p>
 
     <h2>What this does not answer</h2>
     <ul>
       <li><strong>One board and one model.</strong> The bandwidth and the speeds are for the ESP32-S3 Korvo-2 and this model. Other boards need their own measurements.</li>
-      <li><strong>Input offset 0 is not tested.</strong> Removing the per-call offset pass may be one more optimisation. It has not been measured as a deployable model, so no speed-up is claimed.</li>
+      <li><strong>Speech is not checked for the folded bias.</strong> The folded-bias test build matched the reference kernel on every silence call. Speech, with its larger activations, is a separate check, and until it passes the change is not a production change.</li>
+      <li><strong>A zero input offset in the model is a different change.</strong> Setting the input zero point to 0 changes the model's outputs. It was rejected because it gave false commands in silence, so no speed-up is claimed for that model.</li>
       <li><strong>PSRAM must be present.</strong> The pattern assumes an external RAM part. Without one, the flash layout is the fallback, at about three times the per-window time.</li>
       <li><strong>Speech timing is not in this article.</strong> The timing figures are from silence captures. Speech runs are a separate step.</li>
       <li><strong>Upstream kernel gaps.</strong> Reports against the ESP-NN project describe a related input-offset gap on another chip, and an open S3 issue about the fully connected path. We read them; we did not verify a fix.</li>
@@ -237,7 +243,7 @@
     <h2>Summary</h2>
     <div class="table-scroll"><table>
       <tr><th>Question</th><th>Pattern</th><th>Evidence</th></tr>
-      <tr><td>Does the fast path apply?</td><td>Check its conditions for your data, then measure it</td><td>Production offset 13: 32.7 ms (measured). Offset 0 is an untested optimisation</td></tr>
+      <tr><td>Does the fast path apply?</td><td>Check its conditions for your data, then measure it</td><td>Production offset 13: 32.7 ms (measured). Folded bias, same outputs on silence: 4.59 ms (test build, measured); speech pending</td></tr>
       <tr><td>Compute or memory?</td><td>Move only the data and compare</td><td>Flash 8.1 ms, PSRAM 2.8 ms, internal 1.15 ms (measured)</td></tr>
       <tr><td>Where do weights live?</td><td>Copy to PSRAM once at boot</td><td>32.9 ms to 11.3 ms per window (measured)</td></tr>
       <tr><td>What stays internal?</td><td>DMA, stacks, hot arena</td><td>Arena 16 KB, 3,904 B used (measured)</td></tr>

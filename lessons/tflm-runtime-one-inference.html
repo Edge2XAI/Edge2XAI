@@ -312,6 +312,15 @@
       <li><strong>The profiler has a cost.</strong> At most 0.5 ms on this build, and that figure includes printing. Production timing is taken with the profiler off.</li>
       <li><strong>The event buffer is small.</strong> It holds 4,096 events and must be cleared before each inference in a loop.</li>
     </ul>
+    <p>The table below compares the per-operator time across the builds we profiled. Measured: median per inference, profiling build, from the profile note (section 2a). The profiler is on, so these totals are not the production figure.</p>
+    <div class="table-scroll"><table>
+      <tr><th>Operator</th><th class="num">Plain C (ESP-NN off)</th><th class="num">ESP-NN on (production kernel)</th><th class="num">ESP-NN on, tiled DMA, burst 64</th><th class="num">Input zero point 0 (test, not deployable)</th></tr>
+      <tr><td>Layer 1 (1950 to 128)</td><td class="num">16,276 us</td><td class="num">11,094 us</td><td class="num">6,038 us</td><td class="num">4,430 us</td></tr>
+      <tr><td>Layer 2 (128 to 13)</td><td class="num">127 us</td><td class="num">67 us</td><td class="num">100 us</td><td class="num">67 us</td></tr>
+      <tr><td>SOFTMAX</td><td class="num">115 us</td><td class="num">166 us</td><td class="num">201 us</td><td class="num">140 us</td></tr>
+      <tr><td><strong>Total operator time</strong></td><td class="num">16,518 us</td><td class="num">11,330 us</td><td class="num">6,332 us</td><td class="num">4,636 us</td></tr>
+    </table></div>
+    <p>The folded-bias test build has not been profiled per operator yet. Its stage-1 inference median is 4.59 ms on silence (inference timing, not a per-operator split). The per-operator split for that build is the next profiling step.</p>
     <figure class="lesson-figure">
 <svg viewBox="0 0 760 360" role="img" aria-label="Call path of one inference: planning runs once at start-up; each window runs Invoke, which runs the three operators in order, and the first operator runs the ESP-NN kernel">
   <defs><marker id="dgArrowT" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#5c6b7a"/></marker></defs>
@@ -423,6 +432,7 @@
       <li><strong>The input zero point adds a pass.</strong> Minus 13 gives an input offset of 13, so the kernel sums every filter row on every window: about 250,000 byte reads per inference.</li>
       <li><strong>Measured earlier:</strong> the filter-sum pass costs about 6.9 ms of the 11.15 ms first layer. With the input offset at zero, the layer's PSRAM weight reads take about 4.2 ms.</li>
       <li><strong>The zero point 0 option was rejected.</strong> It skips the pass, but gave 13 false commands in ten minutes of silence.</li>
+      <li><strong>The sum can move to start-up.</strong> The per-window pass sums weights only, so it can be computed once and folded into the bias. The kernel then runs with a zero input offset, and the integer results are the same. In a test build the stage-1 inference median was 4.59 ms on silence (measured), and the verify build matched the reference kernel on every silence call. Speech is not yet checked.</li>
     </ul>
     <figure class="lesson-figure">
 <svg viewBox="0 0 760 430" role="img" aria-label="Decision path for the ESP32-S3 kernel: filter offset zero, row length at least 16, input 16-byte aligned, then the input-offset filter-sum pass, then the dot product with a 14-value scalar remainder; the other branch falls back to the s16 assembly">
@@ -456,10 +466,10 @@
   <text x="655" y="132" font-size="12" text-anchor="middle">Input offset zero</text>
   <text x="655" y="150" font-size="11" text-anchor="middle">skips the pass (faster, but not our model)</text>
 </svg>
-    <figcaption>Figure 8. The branch our layer takes, marked with the values in the production build. The shaded step is the cost that the zero point creates.</figcaption>
+    <figcaption>Figure 8. The branch our layer takes, marked with the values in the production build. The shaded step is the cost that the zero point creates. The test build with a folded bias does this step once at start-up instead.</figcaption>
     </figure>
     <h3>How we fixed it and re-certified</h3>
-    <p>The zero point stays at minus 13. The pass is accepted as the price of calibration, and the production timing runs stay within the limits.</p>
+    <p>The zero point stays at minus 13, because calibration chose it for accuracy. The per-window pass is not the only way to pay for that choice. Folding the sum at start-up removes the cost without changing the model. The production build does not include that change yet; it waits for a speech check. Until then, the production timing runs stay within the limits.</p>
     <h3>What the next project can reuse</h3>
     <p>Before choosing a zero point, check the kernel's fast-path conditions for every layer. Accuracy and speed can pull the zero point in opposite directions.</p>
     <div class="lesson-callout"><p><strong>Take home.</strong> A zero point is a speed decision as well as an accuracy decision. Choose it with both in view.</p></div>
@@ -564,7 +574,7 @@
       <li><strong>Runtime and version.</strong> Choose the runtime source and version (A5). Confirm the schema of your model file matches (A6).</li>
       <li><strong>Operators.</strong> Confirm every operator in table A3 has a kernel on the new target. Remove the unused registrations to save code.</li>
       <li><strong>Kernels.</strong> Choose the kernel set for the new CPU. Check its fast-path conditions with the same questions as in B3: filter offset, row length, alignment, and any per-call passes.</li>
-      <li><strong>Memory.</strong> If the weights stay in external memory, measure the copy throughput alone first (the burst size changed the result by a factor of two on this chip), then consider tiling the layer with a double-buffered copy. Measure the arena on the target. Confirm it fits internal SRAM. Decide where the weights live and whether they are copied, memory-mapped or read in place.</li>
+      <li><strong>Memory.</strong> If the weights stay in external memory, measure the copy throughput alone first (the burst size changed the result by a factor of two on this chip), then consider tiling the layer with a double-buffered copy, but only after the per-call work is removed. A double buffer hides the copy only when the copy is shorter than the compute, and once the compute gets shorter the copy becomes the limit. Measure the arena on the target. Confirm it fits internal SRAM. Decide where the weights live and whether they are copied, memory-mapped or read in place.</li>
       <li><strong>Quantisation.</strong> Confirm the input and output scales and zero points on the new target. A different runtime may choose a different convention; check each tensor.</li>
       <li><strong>Parity.</strong> Run the same golden vectors on the new target. Accept the port only when outputs match within the agreed tolerance.</li>
       <li><strong>Timing.</strong> Measure the worst window, not only the median, and use the same deadline as before.</li>
