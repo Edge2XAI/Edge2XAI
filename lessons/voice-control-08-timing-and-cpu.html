@@ -90,11 +90,11 @@
     </figure>
 
     <h2>1. What the CPU has to do</h2>
-    <h3>What we designed</h3>
+    <h3>Design intent</h3>
     <p>A window arrives every 100 ms, so that is the deadline. The design set a stage-1 median under 50 ms and an inference share under 25% of the processor, before any timing was measured. The rest of the processor has to serve audio capture, features and the product itself.</p>
-    <h3>What testing taught us</h3>
+    <h3>What testing showed</h3>
     <ul><li><strong>A median looks safe against a 50 ms target, and still hides the risk.</strong> The worst window in a long run decides whether the deadline is missed.</li><li><strong>Time and CPU share are different measures.</strong> The median time was 11.4% of the window, and the inference task used about 9% of the processor. Both are reported, because they answer different questions.</li></ul>
-    <h3>How we measured it</h3>
+    <h3>How the measurements were made</h3>
     <p>The production configuration was measured in a 10-minute silence run, a speech run and a 30-minute soak. The medians were 11.3 to 11.5 ms, and the worst window was 13.2 ms. The margin applies to this build and these runs only.</p>
     <figure class="lesson-figure">
 <svg viewBox="0 0 760 232" role="img" aria-label="Deadline bar: one 100 ms window, the 11.4 ms median and 13.2 ms worst case, and the same worst case in a 25 ms window">
@@ -138,7 +138,7 @@
     <div class="lesson-callout"><p><strong>Take home.</strong> The median tells you the typical case. The worst case tells you whether the device can ship.</p></div>
 
     <h2>2. How the timings are measured</h2>
-    <h3>What we designed</h3>
+    <h3>Design intent</h3>
     <p>A timing number is only as good as the method behind it. The method depends on what the code does. A conventional task has a fixed code path with branches, and you measure what it actually runs. An ML inference is a fixed graph of arithmetic, so you count the work first, then measure the rate at which the hardware does it.</p>
     <table class="table-scroll">
       <tr><th></th><th>Conventional embedded task</th><th>Embedded ML inference (this device)</th></tr>
@@ -178,7 +178,7 @@
     <div class="lesson-callout"><p><strong>Take home.</strong> A conventional task is timed by what it runs. An ML inference is timed by the work it has to do, and by the rate the hardware achieves on that work.</p></div>
 
     <h2>3. Estimate before you measure</h2>
-    <h3>What we designed</h3>
+    <h3>Design intent</h3>
     <p>A fully connected layer costs about one multiply-accumulate (MAC) per weight. Counting the MACs in the model gives the work per window, and a measured rate per MAC turns that work into time. Section 2 explains how each of the two is measured. This gives a first estimate before any board time is spent.</p>
     <table class="table-scroll">
       <tr><th>Quantity</th><th>Value</th><th>How it was obtained</th></tr>
@@ -194,10 +194,10 @@
     <div class="lesson-callout"><p><strong>Take home.</strong> Time follows the MAC count only when memory is not the bottleneck. Section 5 shows when it is.</p></div>
 
     <h2>4. What the chip gives you</h2>
-    <h3>What we designed</h3>
-    <p>The stage-1 model runs on the CPU cores of an ESP32-S3: two LX7 cores at 240 MHz (boot log), with SIMD instructions used by the optimised kernel library (ESP-NN), a cache in front of flash and PSRAM, PSRAM on an octal bus, and a DMA engine that can copy memory in the background. We did not use a separate neural accelerator.</p>
+    <h3>Design intent</h3>
+    <p>The stage-1 model runs on the CPU cores of an ESP32-S3: two LX7 cores at 240 MHz (boot log), with SIMD instructions used by the optimised kernel library (ESP-NN), a cache in front of flash and PSRAM, PSRAM on an octal bus, and a DMA engine that can copy memory in the background. No separate neural accelerator is used in this design.</p>
     <table class="table-scroll">
-      <tr><th>Resource</th><th>What it gave us</th><th>How it was obtained</th></tr>
+      <tr><th>Resource</th><th>What it provides</th><th>How it was obtained</th></tr>
       <tr><td>Two cores at 240 MHz</td><td>Shared with the capture and feature tasks; the timings here cover the inference only</td><td>Boot log and task layout</td></tr>
       <tr><td>SIMD instructions (ESP-NN)</td><td>Faster dot products when the weights are in fast memory</td><td>Measured: 11.6 ms on, 16.9 ms off (PSRAM). How it works: Appendix B</td></tr>
       <tr><td>PSRAM read rate under DMA</td><td>About 62 MB/s with 64-byte bursts; 16-byte bursts reach about half</td><td>Measured: copy-only runs</td></tr>
@@ -215,9 +215,9 @@
     <p>Write the chip's resources in a table, with how you know each number. The answers decide which options in section 7 are worth testing.</p>
 
     <h2>5. Memory decides the cost</h2>
-    <h3>What we designed</h3>
+    <h3>Design intent</h3>
     <p>The weights were designed to sit in a memory fast enough for the deadline, with the optimised kernel kept on. The design expected the kernel to be the main lever.</p>
-    <h3>What testing taught us</h3>
+    <h3>What testing showed</h3>
     <ul><li><strong>With weights in flash, the optimised kernel was slower.</strong> 32.9 ms with ESP-NN on, against 19.4 ms off. The flash reads set the pace, not the arithmetic. <a href="#espnn-flow">How the two paths run, for one window</a>.</li><li><strong>With weights in PSRAM, the optimised kernel was faster.</strong> 11.6 ms on, against 16.9 ms off.</li><li><strong>The same layer, timed alone, shows the memory effect.</strong> A 32-channel layer took 8.1 ms with weights in flash, 2.8 ms in PSRAM, and 1.15 ms in internal RAM, which is too small for the whole model.</li></ul>
     <figure class="lesson-figure">
 <svg viewBox="0 0 760 372" role="img" aria-label="Architecture: window source feeds the stage-1 inference, which reads its weights from flash, PSRAM or the internal arena, and sends its result to the router">
@@ -257,18 +257,18 @@
     <figcaption>Figure 3. One window goes through the inference, which reads weights from the memory it is placed in. The memory choice moves the inference time most.</figcaption>
     </figure>
 
-    <h3>How we fixed it</h3>
+    <h3>How the design was adjusted</h3>
     <p>The production build copies the weights into PSRAM once at boot, and runs the optimised kernel on them. The placement details are in <a href="esp32s3-memory-placement.html">Placing Data on an ESP32-S3</a>.</p>
     <h3>What the next project can reuse</h3>
     <p>Test a kernel switch in both memory placements, not only in the one you expect to use. A fast kernel is fast only when the data it reads is fast too.</p>
     <div class="lesson-callout"><p><strong>Take home.</strong> The fastest kernel is only fast when the data is in fast memory. Check the pair, not one setting.</p></div>
 
     <h2>6. Which kernel path runs</h2>
-    <p>The optimised kernel takes its fast path only when three conditions hold: the filter offset is zero, the row length is at least 16, and the input is 16-byte aligned. Our layer meets all three. The input zero point, however, gives an input offset of 13, and that adds a pass over every weight row on every window. The appendix at the end follows one window through both builds, with the code lines.</p>
+    <p>The optimised kernel takes its fast path only when three conditions hold: the filter offset is zero, the row length is at least 16, and the input is 16-byte aligned. This layer meets all three. The input zero point, however, gives an input offset of 13, and that adds a pass over every weight row on every window. The appendix at the end follows one window through both builds, with the code lines.</p>
     <div class="lesson-callout"><p><strong>Take home.</strong> A fast path can still carry a per-window cost. Read the kernel conditions, then measure the path that actually ran.</p></div>
 
     <h2>7. The options we evaluated</h2>
-    <h3>What we designed</h3>
+    <h3>Design intent</h3>
     <p>Only an option that met the timing limit and kept the outputs was to be adopted. A faster variant that changes the scores counts as a different model.</p>
     <table class="table-scroll">
       <tr><th>Option</th><th>What it removes</th><th>Result (median, build)</th><th>Changes the outputs?</th><th>Status</th></tr>
@@ -287,7 +287,7 @@
     <figure class="lesson-figure">
 <svg viewBox="0 0 760 550" role="img" aria-label="Decision path: start with flash weights and ESP-NN on, try ESP-NN off, then move the weights to PSRAM and keep ESP-NN on. Later test builds: DMA tiles and a precomputed filter sum; the filter sum is pending a speech check and is not in production">
   <defs><marker id="dgArrowP8b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#5c6b7a"/></marker></defs>
-  <text x="20" y="26" font-size="16" font-weight="600">What we tried, in order</text>
+  <text x="20" y="26" font-size="16" font-weight="600">Options tried, in order</text>
   <rect class="dg-box" x="20" y="46" width="220" height="86" rx="6"/>
   <text x="130" y="70" font-size="13" text-anchor="middle" font-weight="600">1. Start</text>
   <text x="130" y="92" font-size="12" text-anchor="middle">Weights in flash, ESP-NN on</text>
@@ -454,7 +454,7 @@
     <ol>
       <li><strong>Start.</strong> The feature window (1,950 int8 values) enters the stage-1 model in <code>tflm_wrapper_infer</code>. The interpreter runs the operators in order: FULLY_CONNECTED (layer 1), FULLY_CONNECTED (layer 2), SOFTMAX.</li>
       <li><strong>Choose the code.</strong> <code>FullyConnectedEval</code> is in the TFLM kernel file (<code>fully_connected.cc</code>, line 99). Layer 1 has one scale per output channel, so it takes the per-channel branch. The compiler keeps one of two blocks: <code>#if ESP_NN</code> at line 157 (ON) or <code>#else</code> at line 189 (OFF).</li>
-      <li><strong>ON.</strong> The branch calls <code>esp_nn_fully_connected_per_ch_s8</code>, the ESP32-S3 dispatcher in the ESP-NN component. The fast path needs a filter offset of 0, a row length of at least 16, and a 16-byte aligned input. Our layer meets all three. Because the input offset is 13, the dispatcher first sums every weight row (<code>esp_nn_fully_connected_esp32s3.c</code>, lines 151 to 160). Then it runs the dot products over the same weights (line 168). Each weight is read twice per window.</li>
+      <li><strong>ON.</strong> The branch calls <code>esp_nn_fully_connected_per_ch_s8</code>, the ESP32-S3 dispatcher in the ESP-NN component. The fast path needs a filter offset of 0, a row length of at least 16, and a 16-byte aligned input. This layer meets all three. Because the input offset is 13, the dispatcher first sums every weight row (<code>esp_nn_fully_connected_esp32s3.c</code>, lines 151 to 160). Then it runs the dot products over the same weights (line 168). Each weight is read twice per window.</li>
       <li><strong>OFF.</strong> <code>reference_integer_ops::FullyConnectedPerChannel</code> runs. It is a plain C loop over the batch, the 128 outputs and the 1,950 inputs, doing <code>acc += filter × (input + offset)</code>. There is no separate sum pass, so each weight is read once, and each read feeds one multiply-add.</li>
       <li><strong>Both.</strong> The accumulator then goes through the same requantisation: multiply by the per-channel multiplier, add the output offset, and clamp. Each path writes 128 int8 values. Layer 2 (13 outputs from 128 inputs) takes the same switch, but it takes only 65 to 100 µs, so it does not change the picture.</li>
       <li><strong>Output.</strong> SOFTMAX turns the 13 logits into scores. For a silence window the firmware log shows a score of 127 for silence and −128 for every other class.</li>
@@ -485,8 +485,8 @@
 
     <h3>What this appendix does not show</h3>
     <ul>
-      <li>We did not compare the two paths bit for bit on these captures. The integer arithmetic is meant to match, but treat that as a design intent until a comparison is recorded.</li>
-      <li>The flash figures are whole stage-1 medians from silence captures. We have no per-operator profile of the flash build.</li>
+      <li>The two paths were not compared bit for bit on these captures. The integer arithmetic is meant to match, but treat that as a design intent until a comparison is recorded.</li>
+      <li>The flash figures are whole stage-1 medians from silence captures. No per-operator profile of the flash build exists yet.</li>
       <li>Other chips, such as the ESP32-P4 kernels in the same component, have their own code and are not covered here.</li>
     </ul>
 
@@ -535,8 +535,8 @@
     <h3>Why the fast-path rules exist</h3>
     <ul>
       <li><strong>Alignment.</strong> The vector load wants data on a 16-byte boundary. The arena aligns tensors to 16 bytes, so the input qualifies.</li>
-      <li><strong>Length.</strong> A row length that is a multiple of 16 has no tail. Our row leaves 14 elements, which the kernel handles with a scalar loop.</li>
-      <li><strong>No scalar side passes.</strong> A per-row correction written as a scalar loop runs at scalar speed, whatever the vector unit can do. Our offset sum is such a loop.</li>
+      <li><strong>Length.</strong> A row length that is a multiple of 16 has no tail. This row leaves 14 elements, which the kernel handles with a scalar loop.</li>
+      <li><strong>No scalar side passes.</strong> A per-row correction written as a scalar loop runs at scalar speed, whatever the vector unit can do. The offset sum in this layer is such a loop.</li>
     </ul>
 
     <h3>What the measurements show</h3>
@@ -561,7 +561,7 @@
     <aside class="lesson-callout" aria-labelledby="ctaTitle" style="margin-top:48px;padding:22px 24px">
       <h2 id="ctaTitle" style="margin-top:0;font-size:1.3rem">Building an embedded ML product?</h2>
       <p>Edge2XAI works with engineering teams on the parts of an embedded ML product that are hard to get right: memory and resource budgets, model handoff, on-device measurement, and the training that goes with them. It also works with universities on reproducible labs.</p>
-      <p>If you are defining a product, bring its constraints: the chip you are considering, the models, the latency and memory limits. We will tell you what we would measure first, and what would be a reasonable scope.</p>
+      <p>If you are defining a product, bring its constraints: the chip you are considering, the models, the latency and memory limits. Edge2XAI will set out what to measure first, and what would be a reasonable scope.</p>
       <p style="margin-bottom:0"><a class="btn btn-primary" href="../contact.html">Contact Edge2XAI</a> &nbsp; <a href="mailto:info@edge2xai.com" class="text-link">info@edge2xai.com</a></p>
     </aside>
 </article>
