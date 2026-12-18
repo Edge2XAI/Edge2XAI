@@ -199,7 +199,7 @@
     <table class="table-scroll">
       <tr><th>Resource</th><th>What it gave us</th><th>How it was obtained</th></tr>
       <tr><td>Two cores at 240 MHz</td><td>Shared with the capture and feature tasks; the timings here cover the inference only</td><td>Boot log and task layout</td></tr>
-      <tr><td>SIMD instructions (ESP-NN)</td><td>Faster dot products when the weights are in fast memory</td><td>Measured: 11.6 ms on, 16.9 ms off (PSRAM)</td></tr>
+      <tr><td>SIMD instructions (ESP-NN)</td><td>Faster dot products when the weights are in fast memory</td><td>Measured: 11.6 ms on, 16.9 ms off (PSRAM). How it works: Appendix B</td></tr>
       <tr><td>PSRAM read rate under DMA</td><td>About 62 MB/s with 64-byte bursts; 16-byte bursts reach about half</td><td>Measured: copy-only runs</td></tr>
       <tr><td>DMA engine</td><td>Copies a tile while the CPU computes the previous one</td><td>Measured: tiling study (section 7)</td></tr>
       <tr><td>Neural accelerator (NPU)</td><td>Not used</td><td>Not part of this design</td></tr>
@@ -489,6 +489,67 @@
       <li>The flash figures are whole stage-1 medians from silence captures. We have no per-operator profile of the flash build.</li>
       <li>Other chips, such as the ESP32-P4 kernels in the same component, have their own code and are not covered here.</li>
     </ul>
+
+    <h2 id="simd-appendix">Appendix B: how SIMD works, with one example</h2>
+    <p>This appendix explains why the vector unit matters, using the layer in this lesson. The counts are illustrative, calculated from the layer's shape. The timings are the measured figures from the earlier sections.</p>
+
+    <h3>What to look for in a datasheet</h3>
+    <table class="table-scroll">
+      <tr><th>Core</th><th>Name in the datasheet</th><th>What it is</th></tr>
+      <tr><td>Cortex-M4 and M33</td><td>DSP extension</td><td>SIMD within a 32-bit general register. Instructions such as <code>SMLAD</code> do two 16-bit multiplies in one step.</td></tr>
+      <tr><td>Cortex-M55</td><td>Helium, or the M-Profile Vector Extension (MVE)</td><td>A vector unit with 128-bit registers <code>Q0</code> to <code>Q7</code>, a predication register <code>VPR</code>, and tail-predicated loops.</td></tr>
+      <tr><td>ESP32-S3 (Xtensa LX7)</td><td>PIE, Processor Instruction Extensions</td><td>128-bit vector registers and vector multiply-accumulate instructions. The register names are in the chip's technical reference.</td></tr>
+    </table>
+    <p>In the datasheet, look for the extension list (DSP, MVE or PIE, and the FPU), the vector register set, and, for Arm cores, the compiler symbol <code>__ARM_FEATURE_MVE</code>, which shows that the vector unit is in use. A core without a vector register set does not have this kind of SIMD, whatever it calls its multiply instructions.</p>
+
+    <h3>The computation</h3>
+    <p>Each of the 128 outputs of layer 1 is a dot product of 1,950 int8 weights with 1,950 int8 inputs:</p>
+    <p class="num">acc = Σ w[i] × x[i], for i = 0 to 1,949</p>
+    <p>That is 1,950 multiply-accumulates (MACs) per output, and 249,600 per window.</p>
+
+    <h3>Scalar execution: one MAC at a time</h3>
+    <p>A scalar core works on one register at a time. The loop for one element is roughly:</p>
+    <ul>
+      <li>load one weight byte</li>
+      <li>load one input byte</li>
+      <li>multiply, add to the accumulator</li>
+      <li>increment the index, compare, branch</li>
+    </ul>
+    <p>That is about 5 to 7 instructions per MAC. For the window, about 1.2 to 1.7 million instructions (calculated).</p>
+
+    <h3>Vector execution: sixteen MACs at a time</h3>
+    <p>A 128-bit vector register holds sixteen int8 values. One vector load fetches 16 weights, another fetches 16 inputs, and one vector multiply-accumulate combines them:</p>
+    <ul>
+      <li>vector load of 16 weight bytes (one memory access)</li>
+      <li>vector load of 16 input bytes (one memory access)</li>
+      <li>vector multiply-accumulate: 16 products, widened into 32-bit accumulators</li>
+    </ul>
+    <table class="table-scroll">
+      <tr><th>Item per row (1,950 elements)</th><th class="num">Count</th><th>Why</th></tr>
+      <tr><td>Full 16-element vectors</td><td class="num">121</td><td>1,950 ÷ 16 = 121, remainder 14</td></tr>
+      <tr><td>Tail elements</td><td class="num">14</td><td>A short scalar loop, or a predicated tail on cores that support it</td></tr>
+      <tr><td>Instructions per row (illustrative)</td><td class="num">about 480</td><td>About 4 per vector, plus the tail</td></tr>
+    </table>
+    <p>Over 128 rows that is about 62,000 instructions, against about 1.5 million for scalar code (calculated). The arithmetic count falls by roughly twentyfold.</p>
+
+    <h3>Why the fast-path rules exist</h3>
+    <ul>
+      <li><strong>Alignment.</strong> The vector load wants data on a 16-byte boundary. The arena aligns tensors to 16 bytes, so the input qualifies.</li>
+      <li><strong>Length.</strong> A row length that is a multiple of 16 has no tail. Our row leaves 14 elements, which the kernel handles with a scalar loop.</li>
+      <li><strong>No scalar side passes.</strong> A per-row correction written as a scalar loop runs at scalar speed, whatever the vector unit can do. Our offset sum is such a loop.</li>
+    </ul>
+
+    <h3>What the measurements show</h3>
+    <table class="table-scroll">
+      <tr><th>Quantity</th><th class="num">Value</th><th>How it was obtained</th></tr>
+      <tr><td>Arithmetic only, library benchmark, weights in internal SRAM</td><td class="num">0.24 cycles per MAC, about 0.25 ms per window</td><td>Library benchmark, calculated for 249,600 MACs at 240 MHz</td></tr>
+      <tr><td>Layer 1 in production, weights in PSRAM, offset pass included</td><td class="num">about 10.6 cycles per MAC, about 11 ms</td><td>Measured, profiling build</td></tr>
+    </table>
+    <p>The arithmetic accounts for roughly 0.25 ms of the 11 ms. The rest is memory access and the scalar offset pass. SIMD makes the arithmetic cheap, so the memory system becomes the limit. That is why the placement of the weights, and the removal of the scalar pass, gave larger gains than any change to the arithmetic.</p>
+
+    <h3>What changes on a Cortex-M55</h3>
+    <p>Helium uses the same principle: 128-bit vectors, one instruction for many MACs. Two features matter for this model. Tail predication masks the last partial vector, so the 14-element tail needs no scalar loop. Gather and scatter loads can fetch from scattered addresses, which a dense layer does not need. The vector width is the same as the ESP32-S3's, so the difference lies in the memory around the vector unit, not in the width.</p>
+    <div class="lesson-callout"><p><strong>Take home.</strong> A vector unit makes the arithmetic cheap. Then the memory path, the scalar passes and the kernel's conditions decide the speed.</p></div>
 
     <div class="lesson-next">
       <h2>Keep going</h2>
