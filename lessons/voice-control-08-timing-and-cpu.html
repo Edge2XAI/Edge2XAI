@@ -137,9 +137,49 @@
     <p>Set the deadline and the worst-case limit before optimising. Report the time and the CPU share separately.</p>
     <div class="lesson-callout"><p><strong>Take home.</strong> The median tells you the typical case. The worst case tells you whether the device can ship.</p></div>
 
-    <h2>2. Estimate before you measure</h2>
+    <h2>2. How the timings are measured</h2>
     <h3>What we designed</h3>
-    <p>A fully connected layer costs about one multiply-accumulate (MAC) per weight. Counting the MACs in the model gives the work per window, and a measured rate per MAC turns that work into time. This gives a first estimate before any board time is spent.</p>
+    <p>A timing number is only as good as the method behind it. The method depends on what the code does. A conventional task has a fixed code path with branches, and you measure what it actually runs. An ML inference is a fixed graph of arithmetic, so you count the work first, then measure the rate at which the hardware does it.</p>
+    <table class="table-scroll">
+      <tr><th></th><th>Conventional embedded task</th><th>Embedded ML inference (this device)</th></tr>
+      <tr><td>What the code does</td><td>A fixed path with branches, loops and interrupts</td><td>A fixed graph of operators; the same MACs on every window</td></tr>
+      <tr><td>What you count</td><td>Instructions and loop lengths on each path</td><td>MACs and bytes read, per operator and per layer</td></tr>
+      <tr><td>How you time it</td><td>A timer around the task: a cycle counter or <code>esp_timer</code>, repeated many times</td><td>The same, around the interpreter call (<code>Invoke</code>), plus a per-operator profiler</td></tr>
+      <tr><td>What the summary shows</td><td>Minimum, maximum and average cycles, then time from the clock</td><td>Median and worst time per window, plus the rate per MAC</td></tr>
+      <tr><td>What is hard to predict</td><td>Interrupt timing, cache misses, branch paths</td><td>Which kernel path runs, where the weights sit, and per-call passes</td></tr>
+      <tr><td>Where the CPU share comes from</td><td>The RTOS run-time counters, per task</td><td>The same run-time counters, per task (KPI build)</td></tr>
+    </table>
+    <h3>How a conventional task is measured</h3>
+    <ol>
+      <li><strong>Time the task</strong> with the cycle counter or <code>esp_timer_get_time()</code>, taken at its start and its end.</li>
+      <li><strong>Repeat it</strong> over many runs, and record the minimum, the maximum and the average.</li>
+      <li><strong>Convert cycles to time</strong> with the clock: at 240 MHz there are 240 cycles in each microsecond, so 2,400 cycles is 10 µs.</li>
+      <li><strong>Take the CPU share</strong> from the run-time counters: the time a task ran, divided by the period multiplied by the number of cores.</li>
+    </ol>
+    <h3>How an ML inference is measured here</h3>
+    <ol>
+      <li><strong>Count the work.</strong> MACs per window are the sum over the layers of inputs times outputs: 249,600 for layer 1, and 1,664 for layer 2.</li>
+      <li><strong>Measure the rate once.</strong> The profiling build times each operator with the profiler on. Layer 1 averaged 11,055 µs per inference, which is about 0.044 µs per MAC (about 10.6 cycles). This rate belongs to one kernel path and one placement of the weights.</li>
+      <li><strong>Estimate the window.</strong> MACs multiplied by the rate gives the estimate: about 11 ms for the whole stage.</li>
+      <li><strong>Measure the window.</strong> The firmware reads <code>esp_timer_get_time()</code> just before and just after the interpreter call (<code>tflm_wrapper.cc</code>, lines 550 and 561). Each window's time goes into the STATS line with its minimum, average and maximum. The production median is taken with the profiler off.</li>
+      <li><strong>Compare.</strong> If the measured window and the estimate disagree, the kernel path or the placement is not what you assumed. Check which path ran (the appendix shows how) before changing the model.</li>
+    </ol>
+    <h3>What the measured numbers mean for this device</h3>
+    <table class="table-scroll">
+      <tr><th>Quantity</th><th>Value</th><th>How it was obtained</th></tr>
+      <tr><td>Window time, median and worst</td><td class="num">11.3 ms, 13.2 ms</td><td>Measured: timer around <code>Invoke</code>, production build, profiler off</td></tr>
+      <tr><td>Layer 1 time per inference</td><td class="num">11,055 µs</td><td>Measured: per-operator profiler, profiling build</td></tr>
+      <tr><td>Time per MAC, layer 1</td><td class="num">about 0.044 µs</td><td>Calculated: 11,055 ÷ 249,600</td></tr>
+      <tr><td>Inference share of the processor</td><td class="num">about 9%</td><td>Measured: run-time counters, KPI build</td></tr>
+    </table>
+    <p>Two details matter when you repeat this. First, the profiler adds a small cost, so the production median comes from a build without it. Second, a library's benchmark rate is not your rate. The kernel library reports about 0.24 cycles per MAC on internal memory, and this layer runs at about 10.6 cycles per MAC because of its memory placement and its per-call offset pass. Use the rate measured on your own placement and your own input.</p>
+    <h3>What the next project can reuse</h3>
+    <p>Count the MACs and the bytes read first, measure the rate per operator on the placement you will ship, and time the whole call the same way every run. Report the minimum, the average and the maximum, and say which build each number came from.</p>
+    <div class="lesson-callout"><p><strong>Take home.</strong> A conventional task is timed by what it runs. An ML inference is timed by the work it has to do, and by the rate the hardware achieves on that work.</p></div>
+
+    <h2>3. Estimate before you measure</h2>
+    <h3>What we designed</h3>
+    <p>A fully connected layer costs about one multiply-accumulate (MAC) per weight. Counting the MACs in the model gives the work per window, and a measured rate per MAC turns that work into time. Section 2 explains how each of the two is measured. This gives a first estimate before any board time is spent.</p>
     <table class="table-scroll">
       <tr><th>Quantity</th><th>Value</th><th>How it was obtained</th></tr>
       <tr><td>Layer 1 MACs (1,950 inputs × 128 outputs)</td><td class="num">249,600</td><td>Calculated from the model shapes</td></tr>
@@ -151,9 +191,9 @@
     <p>The estimate lands on the measured 11.3 ms, which is the check that the counting is right. The same arithmetic shows the risk of a larger layer: doubling the first layer roughly doubles its time. That is an estimate, not a measurement.</p>
     <h3>What the next project can reuse</h3>
     <p>Count the MACs and the bytes read per window before you choose a kernel or a chip. The count points at the layer to measure first.</p>
-    <div class="lesson-callout"><p><strong>Take home.</strong> Time follows the MAC count only when memory is not the bottleneck. Section 4 shows when it is.</p></div>
+    <div class="lesson-callout"><p><strong>Take home.</strong> Time follows the MAC count only when memory is not the bottleneck. Section 5 shows when it is.</p></div>
 
-    <h2>3. What the chip gives you</h2>
+    <h2>4. What the chip gives you</h2>
     <h3>What we designed</h3>
     <p>The stage-1 model runs on the CPU cores of an ESP32-S3: two LX7 cores at 240 MHz (boot log), with SIMD instructions used by the optimised kernel library (ESP-NN), a cache in front of flash and PSRAM, PSRAM on an octal bus, and a DMA engine that can copy memory in the background. We did not use a separate neural accelerator.</p>
     <table class="table-scroll">
@@ -161,7 +201,7 @@
       <tr><td>Two cores at 240 MHz</td><td>Shared with the capture and feature tasks; the timings here cover the inference only</td><td>Boot log and task layout</td></tr>
       <tr><td>SIMD instructions (ESP-NN)</td><td>Faster dot products when the weights are in fast memory</td><td>Measured: 11.6 ms on, 16.9 ms off (PSRAM)</td></tr>
       <tr><td>PSRAM read rate under DMA</td><td>About 62 MB/s with 64-byte bursts; 16-byte bursts reach about half</td><td>Measured: copy-only runs</td></tr>
-      <tr><td>DMA engine</td><td>Copies a tile while the CPU computes the previous one</td><td>Measured: tiling study (section 6)</td></tr>
+      <tr><td>DMA engine</td><td>Copies a tile while the CPU computes the previous one</td><td>Measured: tiling study (section 7)</td></tr>
       <tr><td>Neural accelerator (NPU)</td><td>Not used</td><td>Not part of this design</td></tr>
     </table>
     <h3>Questions to ask about any chip</h3>
@@ -172,9 +212,9 @@
       <li>Is there an accelerator, and which of your model's operators does it support? Any operator it does not support falls back to the CPU.</li>
     </ul>
     <h3>What the next project can reuse</h3>
-    <p>Write the chip's resources in a table, with how you know each number. The answers decide which options in section 6 are worth testing.</p>
+    <p>Write the chip's resources in a table, with how you know each number. The answers decide which options in section 7 are worth testing.</p>
 
-    <h2>4. Memory decides the cost</h2>
+    <h2>5. Memory decides the cost</h2>
     <h3>What we designed</h3>
     <p>The weights were designed to sit in a memory fast enough for the deadline, with the optimised kernel kept on. The design expected the kernel to be the main lever.</p>
     <h3>What testing taught us</h3>
@@ -223,11 +263,11 @@
     <p>Test a kernel switch in both memory placements, not only in the one you expect to use. A fast kernel is fast only when the data it reads is fast too.</p>
     <div class="lesson-callout"><p><strong>Take home.</strong> The fastest kernel is only fast when the data is in fast memory. Check the pair, not one setting.</p></div>
 
-    <h2>5. Which kernel path runs</h2>
+    <h2>6. Which kernel path runs</h2>
     <p>The optimised kernel takes its fast path only when three conditions hold: the filter offset is zero, the row length is at least 16, and the input is 16-byte aligned. Our layer meets all three. The input zero point, however, gives an input offset of 13, and that adds a pass over every weight row on every window. The appendix at the end follows one window through both builds, with the code lines.</p>
     <div class="lesson-callout"><p><strong>Take home.</strong> A fast path can still carry a per-window cost. Read the kernel conditions, then measure the path that actually ran.</p></div>
 
-    <h2>6. The options we evaluated</h2>
+    <h2>7. The options we evaluated</h2>
     <h3>What we designed</h3>
     <p>Only an option that met the timing limit and kept the outputs was to be adopted. A faster variant that changes the scores counts as a different model.</p>
     <table class="table-scroll">
@@ -308,7 +348,7 @@
     <p>Keep every rejected option with its reason, and its build. Check the outputs before you accept any faster or smaller variant.</p>
     <div class="lesson-callout"><p><strong>Take home.</strong> Speed that changes the output is a new model. Test its silence behaviour and its outputs before you accept it.</p></div>
 
-    <h2>7. Accelerators and chip choice</h2>
+    <h2>8. Accelerators and chip choice</h2>
     <p>Consider a bigger chip, or an accelerator, only after the cheap steps are done: the kernel path is known, the weights are placed, and the per-window work is removed. Then ask:</p>
     <ul>
       <li><strong>Is the CPU still the limit?</strong> Use the measured CPU share, not the estimate, to decide.</li>
@@ -319,7 +359,7 @@
     </ul>
     <p>On this device none of these questions forced a bigger chip. The answers are a decision to make per product, not a default.</p>
 
-    <h2>8. A design order that works</h2>
+    <h2>9. A design order that works</h2>
     <ol>
       <li><strong>Estimate</strong> the MACs and the bytes read per window, and set the deadline and the worst-case limit.</li>
       <li><strong>Keep the outputs identical</strong> and remove repeated per-window work where you can. The precomputed filter sum is an example.</li>
@@ -338,7 +378,7 @@
       <tr><td>Silence false commands appear after a speed change</td><td>Revert the speed change first</td><td>Retest the change on silence before speech</td></tr>
     </table></div>
 
-    <h2>9. Lab: rerun the margin for your own device</h2>
+    <h2>10. Lab: rerun the margin for your own device</h2>
     <p>This lab needs no board. Take three numbers from your own device or from a table like the one above: the median inference time, the worst time you saw, and the window period.</p>
     <ol>
       <li>Divide the median by the period. That is the median share of the period.</li>
